@@ -5,6 +5,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeDesignTokenPackageEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeReviewMessageEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeRevisionEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeRevisionMaterialEntity;
+import com.gaiys.proto.prototypehub.entity.PrototypeRevisionVideoEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.storage.paths.SafePaths;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +31,7 @@ public class FileCleanupService extends GenericReactiveCrudService<FileCleanupEn
 
     private final ReactiveRepository<PrototypeRevisionMaterialEntity, String> materials;
     private final ReactiveRepository<PrototypeDesignTokenPackageEntity, String> tokenPackages;
+    private final ReactiveRepository<PrototypeRevisionVideoEntity, String> videos;
 
     /** 只登记已确认未提交归属的上传候选；保留期内的业务删除不得调用文件清理。 */
     public Mono<FileCleanupEntity> enqueueCandidate(String project, String version, String path) {
@@ -128,6 +130,27 @@ public class FileCleanupService extends GenericReactiveCrudService<FileCleanupEn
                 .then();
     }
 
+    /** 视频和字幕引用同一文件队列，删除引用与登记必须处于同一事务。 */
+    public Mono<Void> enqueueVideoFile(String project, String version, String path) {
+        String canonical = SafePaths.canonicalVideoFilePath(project, path);
+        FileCleanupEntity task = new FileCleanupEntity();
+        task.setId(
+                HexFormat.of()
+                        .formatHex(
+                                PrototypeCreationReceiptService.sha256()
+                                        .digest(canonical.getBytes(StandardCharsets.UTF_8))));
+        task.setProjectId(SafePaths.id(project));
+        task.setVersionId(SafePaths.id(version));
+        task.setResourceType("video-file");
+        task.setStoragePath(canonical);
+        task.setCreateTime(System.currentTimeMillis());
+        task.setNextAttempt(0L);
+        task.setAttempts(0);
+        return findById(task.getId())
+                .switchIfEmpty(Mono.defer(() -> insert(task).thenReturn(task)))
+                .then();
+    }
+
     /** 软删行仍是保留引用；不使用业务侧的活动查询。 */
     private Mono<Boolean> referenced(FileCleanupEntity task) {
         Path target = Path.of(task.getStoragePath());
@@ -163,6 +186,40 @@ public class FileCleanupService extends GenericReactiveCrudService<FileCleanupEn
         Mono<Void> deletion =
                 Mono.defer(
                         () -> {
+                            if ("video-file".equals(task.getResourceType())) {
+                                SafePaths.canonicalVideoFilePath(
+                                        task.getProjectId(), task.getStoragePath());
+                                // 软删项目/版本内的原视频与字幕仍是引用，不能因活动查询不可见而删文件。
+                                return videos.createQuery()
+                                        .where(
+                                                PrototypeRevisionVideoEntity::getStoragePath,
+                                                task.getStoragePath())
+                                        .count()
+                                        .flatMap(
+                                                count ->
+                                                        count > 0
+                                                                ? Mono.just(true)
+                                                                : videos.createQuery()
+                                                                        .where(
+                                                                                PrototypeRevisionVideoEntity
+                                                                                        ::getCaptionStoragePath,
+                                                                                task
+                                                                                        .getStoragePath())
+                                                                        .count()
+                                                                        .map(
+                                                                                captions ->
+                                                                                        captions
+                                                                                                > 0))
+                                        .flatMap(
+                                                referenced ->
+                                                        referenced
+                                                                ? Mono.error(
+                                                                        new IllegalStateException(
+                                                                                "Referenced revision video file"))
+                                                                : storage.deleteVideoFile(
+                                                                        task.getProjectId(),
+                                                                        task.getStoragePath()));
+                            }
                             if ("token-package".equals(task.getResourceType())) {
                                 SafePaths.canonicalDesignTokenPackagePath(
                                         task.getProjectId(), task.getStoragePath());

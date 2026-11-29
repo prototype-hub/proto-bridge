@@ -69,6 +69,64 @@ class StorageExportPostgresTest(unittest.TestCase):
     def export(self, mutation=''):
         return json.loads(self.script('export-storage-manifest.sql', mutation))
 
+    def create_videos(self):
+        self.sql(self.prefix() + """
+          ALTER TABLE p_share ADD COLUMN token text;
+          ALTER TABLE p_version ADD COLUMN status text;
+          ALTER TABLE p_revision ADD COLUMN manifest_json text;
+          UPDATE p_revision SET manifest_json='{"pages":[{"pageId":"page","path":"index.html","folder":false,"children":[{"pageId":"child","folder":false,"path":"child.html"}]}]}';
+          CREATE TABLE p_revision_video(id text primary key,project_id text,version_id text,revision_id text,
+            title text,description text,points_json text,storage_path text,file_name text,file_size bigint,sha256 text,
+            duration_ms bigint,caption_storage_path text,caption_file_name text,caption_size bigint,caption_sha256 text,
+            caption_language text,caption_label text,config_version bigint,creator_id text,updater_id text,created_at bigint,updated_at bigint);
+          INSERT INTO p_revision_video VALUES ('video','project','version','r1','Private video title','Private description',
+            '[{"id":"point","timeMs":1000,"title":"Private point title","notes":"Private point note","pageId":"page"}]',
+            'projects/project/videos/video-file/content','original.mp4',100,repeat('a',64),4000,
+            'projects/project/videos/caption-file/content','original.vtt',60,repeat('b',64),'en','',2,'removed-creator','removed-updater',100,102);
+        """)
+
+    def test_videos_export_both_immutable_original_references_and_snapshot_complete_private_rows(self):
+        self.create_videos()
+        result = self.export()
+        self.assertEqual(7, result['formatVersion'])
+        self.assertEqual('immutable-revisions-videos-v1', result['sourceSchema'])
+        self.assertTrue(result['videoReferencesChecked']); self.assertTrue(result['referencesComplete'])
+        self.assertEqual(0, result['integrityErrors'])
+        self.assertEqual({'video', 'caption'}, {row['kind'] for row in result['videoEntries']})
+        self.assertEqual({'video/mp4', 'text/vtt'}, {row['format'] for row in result['videoEntries']})
+        self.assertEqual({'projects/project/videos/video-file/content', 'projects/project/videos/caption-file/content'},
+                         {row['storagePath'] for row in result['videoEntries']})
+        self.assertNotIn('Private', json.dumps(result))
+        self.assertIn('current_scope_errors|0', self.script('preflight-db.sql').splitlines())
+        before = self.script('snapshot-db.sql')
+        self.assertIn('business_rows_p_revision_video|1|', before)
+        self.assertIn('revision_videos|1|', before)
+        for field, value in (('description', "'Changed private video description'"), ('points_json', "'[]'"),
+                             ('caption_sha256', "repeat('c',64)"), ('creator_id', "'other-creator'")):
+            self.assertNotEqual(before, self.script('snapshot-db.sql', 'UPDATE p_revision_video SET ' + field + '=' + value + ';'))
+        self.assertEqual(before, self.script('snapshot-db.sql'))
+        empty = self.export('DELETE FROM p_revision_video;')
+        self.assertEqual([], empty['videoEntries']); self.assertEqual(0, empty['integrityErrors'])
+
+    def test_video_scope_caption_integrity_duplicates_and_points_fail_closed(self):
+        self.create_videos()
+        for assignment in ("project_id='missing'", "revision_id='missing'", "file_name='video.webm'",
+                           "storage_path='projects/other/videos/file/content'", "file_size=104857601", "sha256='invalid'",
+                           "duration_ms=0", "caption_storage_path=storage_path", "caption_storage_path=null",
+                           "caption_sha256='bad'", "caption_size=1048577", "caption_language='not_a_language'",
+                           "config_version=-1", "points_json='{}'",
+                           "points_json='[{\"id\":\"p\",\"timeMs\":4000,\"title\":\"Point\",\"notes\":\"\"}]'",
+                           "points_json='[{\"id\":\"p\",\"timeMs\":1,\"title\":\"Point\",\"notes\":\"\",\"pageId\":\"missing\"}]'"):
+            mutation = 'UPDATE p_revision_video SET ' + assignment + ';'
+            with self.subTest(assignment=assignment):
+                self.assertGreater(self.export(mutation)['integrityErrors'], 0)
+                self.assertNotIn('current_scope_errors|0', self.script('preflight-db.sql', mutation).splitlines())
+        duplicate = "INSERT INTO p_revision_video SELECT 'duplicate',project_id,version_id,revision_id,title,description,points_json,storage_path,file_name,file_size,sha256,duration_ms,caption_storage_path,caption_file_name,caption_size,caption_sha256,caption_language,caption_label,config_version,creator_id,updater_id,created_at,updated_at FROM p_revision_video;"
+        self.assertGreater(self.export(duplicate)['integrityErrors'], 0)
+        removed = "UPDATE p_revision_video SET caption_storage_path=null,caption_file_name=null,caption_size=null,caption_sha256=null,caption_language=null,caption_label=null;"
+        self.assertEqual(0, self.export(removed)['integrityErrors'])
+        self.assertEqual(1, len(self.export(removed)['videoEntries']))
+
     def create_usability(self):
         self.sql(self.prefix() + """
           ALTER TABLE p_share ADD COLUMN token text;
