@@ -863,3 +863,29 @@ taskAnswers为唯一`{taskId,outcome:completed|not_completed|skipped,feedback}`�
 写入沿当前账号或访客授权、项目、版本及研究范围串行重验；CAS与持久版本回执同事务。clientRequestId和expectedVersion沿现有严格标量/安全整数规则；未知结果必须冻结原键和完整原payload重试。原键返回当前或已删除missing，不能回写旧内容或复活撤回/删除记录；同键异参409。
 
 汇总显式白名单为submittedCount、任务title及completed/notCompleted/skipped/missing、选择/评分题prompt/type/answered/missing及选项label/count、excludedTextQuestionCount。完整有界提交集计算，超过200行失败而不截断。JSON与CSV均不含身份、逐人编号、时间戳、参与自由文本或内部范围ID；固定人工题目/选项允许导出，数量是提交数。CSV逐单元转义并防公式注入，private/no-store，不构成匿名化自由文本导出。自由反馈只在当前项目成员权限内查看。
+
+## 固定修订私有视频说明
+
+成员入口 `/prototype-hub/versions/{versionId}/revisions/{revisionId}/videos` 固定已有修订，读取要求版本菜单query与当前项目READ交集；上传、配置、字幕和移除要求save与EDIT交集。无分享或访客入口，不产生新逻辑版本，新修订不继承旧视频。
+
+| 方法与相对路径 | 输入 | 输出 |
+| --- | --- | --- |
+| `POST /_query` | `{pageIndex:0,pageSize:20}`，页号0–10000，每页1–100，精确JSON整数 | 数据库COUNT与固定createdAt降序/id升序的PagerResult |
+| `GET /{id}` | — | Video |
+| `POST /` | multipart `file,title,description?,rightsConfirmed`，后者必须显式`true`，必填`Idempotency-Key` | Mutation |
+| `PUT /{id}` | `{expectedVersion,clientRequestId,title,description?,points}` | Mutation |
+| `POST /{id}/_delete` | `{expectedVersion,clientRequestId}` | Mutation，成功为missing |
+| `GET /{id}/content` | — | 当前授权且哈希校验的MP4原字节 |
+| `POST /{id}/caption` | multipart `file,language,label?,expectedVersion`，必填`Idempotency-Key` | Mutation |
+| `POST /{id}/caption/_delete` | `{expectedVersion,clientRequestId}` | Mutation |
+| `GET /{id}/caption/content` | — | 当前授权且哈希校验的WebVTT原字节 |
+
+Video恰为 `{id,projectId,versionId,revisionId,title,description,fileName,fileSize,sha256,durationMs,points,caption,configVersion,createdAt,updatedAt}`。无字幕时caption为null，否则恰为 `{fileName,fileSize,sha256,language,label}`；不返回文件路径、作者或请求键。Mutation统一为 `{id,outcome:'current'|'missing',current:Video|null}`。下载使用`private, no-store`、`nosniff`和安全原文件名attachment；不得在媒体URL、iframe或查询参数中放登录令牌。文件完整性I/O前后都重验当前读取权及同一文件归属，不能凭旧读取结果访问已移除或被替换的字幕。
+
+MP4原字节不可替换：单文件不超过100 MiB，权威声明时长大于0且不超过24小时；服务端检查ISO BMFF容器结构、自包含H.264视频/AAC音频元数据，明确拒绝分片、外部引用、无效和不支持的容器。此检查不等于完整解码或恶意软件扫描，具体浏览器仍需实际播放。每修订最多10个视频、原视频总量最多500 MiB，在当前项目/版本锁内检查；字幕不计入原视频字节边界。
+
+标题为1–120字符的非空普通文字，说明最多4000；拒绝NUL。points是最多100项的完整替换数组，每项恰为 `{id,timeMs,title,notes,pageId?}`：id为视频内唯一的`[A-Za-z0-9_-]{1,64}`，timeMs是非负JSON整数且严格小于权威durationMs；标题1–120、notes最多4000且省略/null规范为空串。pageId只能显式关联同固定修订的真实非目录HTML页，可打开的父页即使有children也有效，不按文件名猜测。返回按timeMs/id排序；包含标题、说明和时间点的配置编码不得超过128 KiB。
+
+字幕仅允许一个不超过1 MiB的严格UTF-8 `.vtt` 原文件，最多5000条有序且处于视频时长内的cue，每条普通文本最多2000字符；禁止标记、STYLE、REGION和远端URL。language为最长80的有界BCP47式标签，label最多80；浏览器对字幕的实际支持需单独验证。替换字幕保存新不可变文件，移除字幕保留视频与时间点，旧文件在同一事务登记清理。
+
+expectedVersion是0–9007199254740991的精确JSON整数，multipart使用等价十进制字符串；配置与字幕共用同一configVersion，修改成功加1，最大值不可再递增。JSON拒绝未知属性和文本/数值隐式转换。请求键为1–128个可打印非空白ASCII字符。指纹覆盖动作、固定范围、目标、CAS、完整规范化元数据/时间点及原文件名称/大小/SHA-256；同键不同输入返回409。所有成功原键重放仍须当前EDIT，返回当前持久状态；后来被移除的视频返回missing，不恢复旧配置或重新创建视频。未知结果保留原键、完整输入及原File，用户显式同键恢复；HTTP取消不代表事务回滚。权限或范围变化应清理待恢复的敏感状态与blob。

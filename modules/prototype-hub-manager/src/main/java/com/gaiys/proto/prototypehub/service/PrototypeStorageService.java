@@ -115,6 +115,14 @@ public class PrototypeStorageService {
                                         .getParent()));
     }
 
+    public Mono<Void> deleteVideoFile(String project, String path) {
+        return work.run(
+                () ->
+                        SecureZipExtractor.deleteRecursively(
+                                SafePaths.videoFile(properties.getRoot(), project, path)
+                                        .getParent()));
+    }
+
     public Mono<Void> deleteTokenPackage(String project, String path) {
         return work.run(
                 () ->

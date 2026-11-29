@@ -64,6 +64,52 @@ class StorageAuditTest(unittest.TestCase):
         self.assertEqual(1, self.run_audit(manifest, repair=True).returncode)
         self.assertTrue(directory.exists())
 
+    def video_manifest(self):
+        entries = []
+        for kind, payload, name, media_type in (
+                ('video', (TOOL.parent / 'fixtures/runtime-video/original.mp4').read_bytes(), 'original.mp4', 'video/mp4'),
+                ('caption', b'WEBVTT\r\n\r\n00:00.000 --> 00:01.000\r\nPrivate cue', 'original.vtt', 'text/vtt')):
+            path = self.root / ('projects/project/videos/' + kind + '/content')
+            path.parent.mkdir(parents=True); path.write_bytes(payload)
+            entries.append({'projectId': 'project', 'versionId': 'version', 'revisionId': 'r1', 'videoId': 'video',
+                'kind': kind, 'storagePath': str(path.relative_to(self.root)), 'size': len(payload),
+                'sha256': hashlib.sha256(payload).hexdigest(), 'format': media_type, 'fileName': name, 'durationMs': 1000})
+        return dict(self.complete(self.entries(('r1', 'r2'))), formatVersion=7,
+                    sourceSchema='immutable-revisions-videos-v1', materialReferencesChecked=True, materialEntries=[],
+                    tokenPackageReferencesChecked=True, tokenPackageEntries=[], usabilityReferencesChecked=True,
+                    videoReferencesChecked=True, videoEntries=entries)
+
+    def test_both_video_files_require_complete_graph_before_any_repair_and_keep_original_bytes(self):
+        manifest = self.video_manifest()
+        for version in (3, 4, 5, 6):
+            stale = dict(manifest, formatVersion=version, videoReferencesChecked=False)
+            self.assertEqual(2, self.run_audit(stale, repair=True).returncode)
+            self.assertTrue(self.paths['orphan'].parent.exists())
+        for index in (0, 1):
+            path = self.root / manifest['videoEntries'][index]['storagePath']
+            original = path.read_bytes(); path.write_bytes(original[:-1] + b'X')
+            self.assertEqual(1, self.run_audit(manifest, repair=True).returncode)
+            self.assertTrue(self.paths['orphan'].parent.exists())
+            path.write_bytes(original)
+        orphan = self.root / 'projects/project/videos/orphan'; orphan.mkdir()
+        self.assertEqual(0, self.run_audit(manifest, repair=True).returncode)
+        self.assertFalse(self.paths['orphan'].parent.exists()); self.assertFalse(orphan.exists())
+        self.assertTrue(all((self.root / row['storagePath']).exists() for row in manifest['videoEntries']))
+
+    def test_video_audit_rejects_cross_scope_duplicate_caption_only_format_and_symlink_boundaries(self):
+        manifest = self.video_manifest()
+        for changes in ({'projectId': 'foreign'}, {'format': 'video/webm'}, {'fileName': '../unsafe.mp4'},
+                        {'durationMs': 0}, {'storagePath': 'projects/project/videos/video/../video/content'}):
+            broken = json.loads(json.dumps(manifest)); broken['videoEntries'][0].update(changes)
+            self.assertEqual(2, self.run_audit(broken, repair=True).returncode)
+        broken = dict(manifest, videoEntries=[manifest['videoEntries'][1]])
+        self.assertEqual(2, self.run_audit(broken, repair=True).returncode)
+        broken = dict(manifest, videoEntries=manifest['videoEntries'] + [manifest['videoEntries'][0]])
+        self.assertEqual(2, self.run_audit(broken, repair=True).returncode)
+        path = self.root / manifest['videoEntries'][1]['storagePath']; path.unlink(); path.symlink_to(self.paths['r1'] / 'index.html')
+        self.assertEqual(2, self.run_audit(manifest, repair=True).returncode)
+        self.assertTrue(self.paths['orphan'].parent.exists())
+
     def test_token_package_repair_requires_complete_graph_and_preserves_original_bytes(self):
         directory = self.root / 'projects/project/design-token-packages/package'
         directory.mkdir(parents=True)

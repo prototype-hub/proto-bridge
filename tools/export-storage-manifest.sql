@@ -2,6 +2,7 @@
 -- unmigrated legacy projection; never audit history from current-version rows only.
 -- Select prototype_hub_table_prefix=protohub_ for a pre-V15 inspection.
 \ir prototype-hub-table-names.sql
+SELECT to_regclass(format('%I.%I',current_schema(),:'prototype_hub_revision_video_table')) IS NOT NULL AS prototype_hub_has_revision_videos \gset
 -- Research is a metadata-only graph; an incomplete pair cannot claim checked references.
 SELECT to_regclass(format('%I.%I',current_schema(),:'prototype_hub_usability_study_table')) IS NOT NULL AS prototype_hub_has_usability_studies,
  to_regclass(format('%I.%I',current_schema(),:'prototype_hub_usability_response_table')) IS NOT NULL AS prototype_hub_has_usability_responses \gset
@@ -486,6 +487,55 @@ WITH storage_references AS (
    AND other.share_id=t.share_id AND other.guest_id=t.guest_id AND other.verification_level=t.verification_level)
   OR (SELECT count(*) FROM :"prototype_hub_usability_response_table" other WHERE other.study_id=t.study_id)>200
 \endif
+\if :prototype_hub_has_revision_videos
+ UNION ALL
+ SELECT t.id FROM :"prototype_hub_revision_video_table" t
+ LEFT JOIN :"prototype_hub_project_table" p ON p.id=t.project_id
+ LEFT JOIN :"prototype_hub_version_table" v ON v.id=t.version_id
+ LEFT JOIN :"prototype_hub_revision_table" r ON r.id=t.revision_id
+ WHERE p.id IS NULL OR v.id IS NULL OR r.id IS NULL
+  OR v.project_id IS DISTINCT FROM t.project_id OR r.project_id IS DISTINCT FROM t.project_id
+  OR r.version_id IS DISTINCT FROM t.version_id
+  OR t.title IS NULL OR btrim(t.title)='' OR length(t.title)>120
+  OR t.description IS NULL OR length(t.description)>4000
+  OR t.file_name IS NULL OR length(t.file_name) NOT BETWEEN 1 AND 255 OR t.file_name !~* '\.mp4$'
+  OR t.file_name ~ '[[:cntrl:]/]' OR position(chr(92) in t.file_name)>0
+  OR t.file_size IS NULL OR t.file_size NOT BETWEEN 1 AND 104857600
+  OR t.sha256 IS NULL OR t.sha256 !~ '^[a-f0-9]{64}$'
+  OR t.duration_ms IS NULL OR t.duration_ms NOT BETWEEN 1 AND 86400000
+  OR t.storage_path IS NULL OR t.storage_path !~ ('^projects/' || t.project_id || '/videos/[A-Za-z0-9_-]{1,128}/content$')
+  OR t.config_version IS NULL OR t.config_version NOT BETWEEN 0 AND 9007199254740991
+  OR t.created_at IS NULL OR t.created_at<0 OR t.updated_at IS NULL OR t.updated_at<t.created_at
+  OR t.creator_id IS NULL OR t.updater_id IS NULL
+  OR (SELECT count(*) FROM :"prototype_hub_revision_video_table" other WHERE other.revision_id=t.revision_id)>10
+  OR (SELECT sum(other.file_size) FROM :"prototype_hub_revision_video_table" other WHERE other.revision_id=t.revision_id)>524288000
+  OR EXISTS(SELECT 1 FROM :"prototype_hub_revision_video_table" other WHERE
+   (other.id<>t.id AND (other.storage_path=t.storage_path OR other.caption_storage_path=t.caption_storage_path))
+   OR other.caption_storage_path=t.storage_path OR other.storage_path=t.caption_storage_path)
+  OR (t.caption_storage_path IS NULL AND (t.caption_file_name IS NOT NULL OR t.caption_size IS NOT NULL
+   OR t.caption_sha256 IS NOT NULL OR t.caption_language IS NOT NULL OR t.caption_label IS NOT NULL))
+  OR (t.caption_storage_path IS NOT NULL AND (t.caption_storage_path !~ ('^projects/' || t.project_id || '/videos/[A-Za-z0-9_-]{1,128}/content$')
+   OR t.caption_file_name IS NULL OR length(t.caption_file_name) NOT BETWEEN 1 AND 255 OR t.caption_file_name !~* '\.vtt$'
+   OR t.caption_file_name ~ '[[:cntrl:]/]' OR position(chr(92) in t.caption_file_name)>0
+   OR t.caption_size IS NULL OR t.caption_size NOT BETWEEN 1 AND 1048576
+   OR t.caption_sha256 IS NULL OR t.caption_sha256 !~ '^[a-f0-9]{64}$'
+   OR t.caption_language IS NULL OR length(t.caption_language)>80 OR t.caption_language !~ '^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,8}$'
+   OR t.caption_label IS NULL OR length(t.caption_label)>80))
+  OR t.points_json IS NULL OR octet_length(t.points_json)+octet_length(to_json(t.title)::text)+octet_length(to_json(t.description)::text)+35>131072 OR jsonb_typeof(t.points_json::jsonb) IS DISTINCT FROM 'array'
+  OR CASE WHEN jsonb_typeof(t.points_json::jsonb)='array' THEN jsonb_array_length(t.points_json::jsonb)>100 ELSE true END
+  OR EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.points_json::jsonb)='array' THEN t.points_json::jsonb ELSE '[]'::jsonb END) point
+   WHERE jsonb_typeof(point) IS DISTINCT FROM 'object'
+    OR jsonb_typeof(point->'id') IS DISTINCT FROM 'string' OR NOT coalesce(point->>'id' ~ '^[A-Za-z0-9_-]{1,64}$',false)
+    OR jsonb_typeof(point->'timeMs') IS DISTINCT FROM 'number'
+    OR CASE WHEN coalesce(point->>'timeMs' ~ '^[0-9]+$',false) THEN (point->>'timeMs')::numeric>=t.duration_ms ELSE true END
+    OR jsonb_typeof(point->'title') IS DISTINCT FROM 'string' OR btrim(point->>'title')='' OR length(point->>'title')>120
+    OR jsonb_typeof(point->'notes') IS DISTINCT FROM 'string' OR length(point->>'notes')>4000
+    OR EXISTS(SELECT 1 FROM jsonb_object_keys(CASE WHEN jsonb_typeof(point)='object' THEN point ELSE '{}'::jsonb END) key WHERE key NOT IN ('id','timeMs','title','notes','pageId'))
+    OR (point ? 'pageId' AND point->'pageId'<>'null'::jsonb AND (jsonb_typeof(point->'pageId') IS DISTINCT FROM 'string'
+     OR NOT coalesce(jsonb_path_exists(r.manifest_json::jsonb,
+       '$.pages.** ? (@.pageId == $page && @.folder == false)',jsonb_build_object('page',point->>'pageId')),false))))
+  OR (SELECT count(*)<>count(DISTINCT point->>'id') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.points_json::jsonb)='array' THEN t.points_json::jsonb ELSE '[]'::jsonb END) point)
+\endif
 \if :prototype_hub_has_token_packages
  UNION ALL
  SELECT t.id FROM :"prototype_hub_token_package_table" t
@@ -646,8 +696,8 @@ WITH storage_references AS (
 \endif
 \endif
 )
-SELECT json_build_object('format','prototype-hub-storage-references','formatVersion',CASE WHEN :'prototype_hub_has_usability_parts'::boolean THEN 6 WHEN :'prototype_hub_has_token_packages'::boolean THEN 5 ELSE 4 END,
- 'sourceSchema',CASE WHEN :'prototype_hub_has_usability_parts'::boolean THEN 'immutable-revisions-usability-v1' WHEN :'prototype_hub_has_token_packages'::boolean THEN 'immutable-revisions-token-packages-v1' ELSE 'immutable-revisions-materials-v1' END,
+SELECT json_build_object('format','prototype-hub-storage-references','formatVersion',CASE WHEN :'prototype_hub_has_revision_videos'::boolean THEN 7 WHEN :'prototype_hub_has_usability_parts'::boolean THEN 6 WHEN :'prototype_hub_has_token_packages'::boolean THEN 5 ELSE 4 END,
+ 'sourceSchema',CASE WHEN :'prototype_hub_has_revision_videos'::boolean THEN 'immutable-revisions-videos-v1' WHEN :'prototype_hub_has_usability_parts'::boolean THEN 'immutable-revisions-usability-v1' WHEN :'prototype_hub_has_token_packages'::boolean THEN 'immutable-revisions-token-packages-v1' ELSE 'immutable-revisions-materials-v1' END,
  'referencesComplete',(:'prototype_hub_has_receipt_revision'::boolean
   AND :'prototype_hub_has_review_threads'::boolean AND :'prototype_hub_has_review_images'::boolean
   AND :'prototype_hub_has_revision_materials'::boolean
@@ -655,6 +705,7 @@ SELECT json_build_object('format','prototype-hub-storage-references','formatVers
   AND (NOT :'prototype_hub_has_page_traceability_parts'::boolean OR :'prototype_hub_has_page_traceability'::boolean)
   AND (NOT :'prototype_hub_has_usability_parts'::boolean OR :'prototype_hub_has_usability'::boolean)),
  'usabilityReferencesChecked',:'prototype_hub_has_usability'::boolean,
+ 'videoReferencesChecked',:'prototype_hub_has_revision_videos'::boolean,
  'tokenPackageReferencesChecked',:'prototype_hub_has_token_packages'::boolean,
  'materialReferencesChecked',:'prototype_hub_has_revision_materials'::boolean,
  'receiptReferencesChecked',:'prototype_hub_has_receipt_revision'::boolean,
@@ -696,6 +747,21 @@ SELECT json_build_object('format','prototype-hub-storage-references','formatVers
  ORDER BY project_id,version_id,revision_id,id),'[]'::json) FROM :"prototype_hub_token_package_table")
 \else
  'tokenPackageEntries','[]'::json
+\endif
+
+ ,
+\if :prototype_hub_has_revision_videos
+ 'videoEntries',(SELECT coalesce(json_agg(entry ORDER BY project_id,version_id,revision_id,id,kind),'[]'::json) FROM (
+ SELECT project_id,version_id,revision_id,id,'video' AS kind,json_build_object('projectId',project_id,'versionId',version_id,
+  'revisionId',revision_id,'videoId',id,'kind','video','storagePath',storage_path,'size',file_size,'sha256',sha256,
+  'format','video/mp4','fileName',file_name,'durationMs',duration_ms) AS entry FROM :"prototype_hub_revision_video_table"
+ UNION ALL
+ SELECT project_id,version_id,revision_id,id,'caption' AS kind,json_build_object('projectId',project_id,'versionId',version_id,
+  'revisionId',revision_id,'videoId',id,'kind','caption','storagePath',caption_storage_path,'size',caption_size,'sha256',caption_sha256,
+  'format','text/vtt','fileName',caption_file_name,'durationMs',duration_ms) AS entry FROM :"prototype_hub_revision_video_table"
+  WHERE caption_storage_path IS NOT NULL) files)
+\else
+ 'videoEntries','[]'::json
 \endif
  ) FROM storage_references;
 \else

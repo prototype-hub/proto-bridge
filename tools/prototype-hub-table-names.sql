@@ -42,3 +42,4 @@
 \set prototype_hub_token_package_table :prototype_hub_table_prefix 'design_token_package'
 \set prototype_hub_usability_study_table :prototype_hub_table_prefix 'usability_study'
 \set prototype_hub_usability_response_table :prototype_hub_table_prefix 'usability_response'
+\set prototype_hub_revision_video_table :prototype_hub_table_prefix 'revision_video'

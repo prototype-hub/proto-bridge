@@ -14,6 +14,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypePreviewSessionEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeProjectEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeProjectMemberEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeRevisionEntity;
+import com.gaiys.proto.prototypehub.entity.PrototypeRevisionVideoEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.FileCleanupService;
@@ -127,6 +128,7 @@ class PrototypeHubRevisionIntegrationTest {
     @Autowired PrototypeVersionService versions;
     @Autowired PrototypeRevisionService revisions;
     @Autowired FileCleanupService cleanup;
+    @Autowired ReactiveRepository<PrototypeRevisionVideoEntity, String> videoRows;
     @Autowired ObjectMapper mapper;
     @Autowired PrototypeProjectService projects;
     @Autowired PrototypeProjectAccessService access;
@@ -1385,7 +1387,13 @@ class PrototypeHubRevisionIntegrationTest {
 
     private FileCleanupService cleanupWorker(PrototypeStorageService supplied) {
         return new FileCleanupService(
-                supplied, revisions.getRepository(), versions.getRepository(), null, null, null) {
+                supplied,
+                revisions.getRepository(),
+                versions.getRepository(),
+                null,
+                null,
+                null,
+                videoRows) {
             @Override
             public ReactiveRepository<FileCleanupEntity, String> getRepository() {
                 return cleanup.getRepository();

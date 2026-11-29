@@ -129,6 +129,79 @@ class CurrentGraphVerificationTest(unittest.TestCase):
                     check.verify_current_graph(api, fixture, 'owned')
                 material.assert_called_once_with(api, fixture['revisionMaterial'])
 
+    def test_video_restore_checks_both_original_files_points_and_current_state_replays(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            jar = Path(temporary) / 'fixture.jar'; jar.write_bytes(b'not executed')
+            check = runtime.RuntimeCheck(argparse.Namespace(jar=jar, postgres_image='unused'), Path(temporary))
+            original, caption = b'original mp4 bytes', b'WEBVTT\n\n00:00.000 --> 00:01.000\nPrivate subtitle'
+            row = {'id': 'video', 'fileSize': len(original), 'sha256': hashlib.sha256(original).hexdigest(),
+                   'points': [{'id': 'point', 'timeMs': 0, 'notes': 'Private note'}],
+                   'caption': {'fileSize': len(caption), 'sha256': hashlib.sha256(caption).hexdigest()}}
+            fixture = {'path': '/videos', 'row': row, 'original': original, 'caption': caption,
+                       'body': b'original-multipart', 'headers': {'Idempotency-Key': 'original-video'},
+                       'payload': {'clientRequestId': 'original-points'}, 'captionBody': b'caption-multipart',
+                       'captionHeaders': {'Idempotency-Key': 'original-caption'}}
+            current = copy.deepcopy(row)
+            downloaded = {'/content': original, '/caption/content': caption}
+            headers = {'Content-Type': 'video/mp4', 'Content-Disposition': 'attachment; filename="original.mp4"',
+                       'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'}
+            api = unittest.mock.Mock()
+            def respond(method, path, payload=None, **kwargs):
+                if path.endswith('/content'):
+                    subtitle = path.endswith('/caption/content')
+                    return downloaded['/caption/content' if subtitle else '/content'], dict(headers,
+                        **{'Content-Type': 'text/vtt' if subtitle else 'video/mp4'})
+                if path.endswith('/_query'): return {'total': 1, 'data': [current]}
+                if method == 'GET': return current
+                return {'id': current['id'], 'outcome': 'current', 'current': current}
+            api.request.side_effect = respond
+            check.verify_revision_video_fixture(api, fixture)
+            self.assertNotIn('Private', json.dumps(check.report))
+            for suffix in downloaded:
+                saved = downloaded[suffix]; downloaded[suffix] += b'changed'
+                with self.assertRaisesRegex(runtime.VerificationFailure, 'original bytes changed'):
+                    check.verify_revision_video_fixture(api, fixture)
+                downloaded[suffix] = saved
+            current['points'] = []
+            with self.assertRaisesRegex(runtime.VerificationFailure, 'metadata, points or caption'):
+                check.verify_revision_video_fixture(api, fixture)
+            current = copy.deepcopy(row); headers['Content-Disposition'] = 'inline'
+            with self.assertRaisesRegex(runtime.VerificationFailure, 'attachment boundary'):
+                check.verify_revision_video_fixture(api, fixture)
+
+    def test_restored_video_write_checks_new_cas_and_replays_original_key_without_changing_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            jar = Path(temporary) / 'fixture.jar'; jar.write_bytes(b'not executed')
+            check = runtime.RuntimeCheck(argparse.Namespace(jar=jar, postgres_image='unused'), Path(temporary))
+            row = {'id': 'video', 'configVersion': 2, 'title': 'Private title', 'description': 'Private description',
+                   'sha256': 'a' * 64, 'points': [{'id': 'point', 'notes': 'Private note'}], 'caption': {'sha256': 'b' * 64}}
+            fixture = {'path': '/videos', 'row': row, 'body': b'original-file', 'headers': {'Idempotency-Key': 'original'}}
+            saved = {'id': 'video', 'outcome': 'current', 'current': dict(row, configVersion=3,
+                description=row['description'] + ' Restored write.')}
+            api = unittest.mock.Mock(); api.request.side_effect = lambda method, path, *args, **kw: saved['current'] if method == 'GET' else saved
+            check.verify_restored_video_write(api, fixture)
+            self.assertNotIn('Private', json.dumps(check.report))
+            saved['current']['caption'] = None
+            with self.assertRaisesRegex(runtime.VerificationFailure, 'changed immutable bytes'):
+                check.verify_restored_video_write(api, fixture)
+
+    def test_shared_graph_reaches_video_readback_after_existing_material_check(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            jar = Path(temporary) / 'fixture.jar'; jar.write_bytes(b'not executed')
+            check = runtime.RuntimeCheck(argparse.Namespace(jar=jar, postgres_image='unused'), Path(temporary))
+            fixture = {name: object() for name in ('approval', 'demoScripts', 'organization', 'pageTraceability',
+                'codeMappings', 'tokenPackages', 'usabilityStudies', 'revisionMaterial', 'revisionVideo')}
+            with contextlib.ExitStack() as stack:
+                for name in ('approval', 'demo_script', 'organization', 'page_traceability', 'code_mapping',
+                             'token_package', 'usability', 'revision_material'):
+                    stack.enter_context(patch.object(check, 'verify_' + name + '_fixture'))
+                video = stack.enter_context(patch.object(check, 'verify_revision_video_fixture',
+                    side_effect=RuntimeError('video-readback-reached')))
+                api = unittest.mock.Mock()
+                with self.assertRaisesRegex(RuntimeError, 'video-readback-reached'):
+                    check.verify_current_graph(api, fixture, 'owned')
+                video.assert_called_once_with(api, fixture['revisionVideo'])
+
     def test_usability_restore_rejects_private_content_loss_recreated_withdrawal_and_csv_disclosure(self):
         with tempfile.TemporaryDirectory() as temporary:
             jar = Path(temporary) / 'fixture.jar'; jar.write_bytes(b'not executed')
@@ -565,7 +638,7 @@ class CurrentGraphVerificationTest(unittest.TestCase):
 
     def test_current_coverage_fails_for_missing_extra_empty_or_corrupt_business_table(self):
         manifest = {table: {'count': 1, 'contentMd5': 'a' * 32} for table in runtime.TABLES}
-        self.assertEqual(38, len(runtime.BUSINESS_TABLES))
+        self.assertEqual(39, len(runtime.BUSINESS_TABLES))
         self.assertIn('p_project_tag', runtime.BUSINESS_TABLES)
         self.assertIn('p_project_favorite', runtime.BUSINESS_TABLES)
         self.assertIn('p_page_delivery', runtime.BUSINESS_TABLES)
@@ -576,6 +649,7 @@ class CurrentGraphVerificationTest(unittest.TestCase):
         self.assertIn('p_element_description', runtime.BUSINESS_TABLES)
         self.assertIn('p_viewport_check', runtime.BUSINESS_TABLES)
         self.assertIn('p_revision_material', runtime.BUSINESS_TABLES)
+        self.assertIn('p_revision_video', runtime.BUSINESS_TABLES)
         self.assertEqual(manifest, runtime.current_manifest(manifest))
         for table in runtime.BUSINESS_TABLES:
             for mutation in ('omit', 'empty', 'hash'):
@@ -642,7 +716,8 @@ class CurrentGraphVerificationTest(unittest.TestCase):
             jar = Path(temporary) / 'fixture.jar'
             jar.write_bytes(b'not executed')
             check = runtime.RuntimeCheck(argparse.Namespace(jar=jar, postgres_image='unused'), Path(temporary))
-            fixture = {'usabilityStudies': {'row': {'id': 'study'},
+            fixture = {'revisionVideo': {'row': {'id': 'video'}},
+                       'usabilityStudies': {'row': {'id': 'study'},
                            'participants': [{'row': {'id': 'submitted'}}, {'row': {'id': 'withdrawn'}}]},
                        'tokenPackages': {'row': {'id': 'token-package'}},
                        'codeMappings': {'rows': [{'id': 'code-card'}]}, 'pageTraceability': {'relation': {'id': 'edge'}, 'context': {'id': 'context'}, 'decision': {'id': 'decision'}},
@@ -669,11 +744,11 @@ class CurrentGraphVerificationTest(unittest.TestCase):
                                        'referencesComplete': True, 'demoScriptReferencesChecked': True,
                                        'organizationReferencesChecked': True, 'pageTraceabilityReferencesChecked': True,
                                        'codeMappingReferencesChecked': True, 'tokenPackageReferencesChecked': True,
-                                       'usabilityReferencesChecked': True})
+                                       'usabilityReferencesChecked': True, 'videoReferencesChecked': True})
                 return 'current_scope_errors|' + str(int(bool(mutation) and not invalidation))
             with patch.object(check, 'sql_script', side_effect=script):
                 check.verify_sql_diagnostics('owned', fixture)
-            self.assertEqual(47, check.report['operationalSql']['crossScopeNegativeCases'])
+            self.assertEqual(57, check.report['operationalSql']['crossScopeNegativeCases'])
             with patch.object(check, 'sql_script', side_effect=lambda *args: script(*args, zero_reply=True)):
                 with self.assertRaisesRegex(runtime.VerificationFailure, 'SQL negative case 10 did not change'):
                     check.verify_sql_diagnostics('owned', fixture)

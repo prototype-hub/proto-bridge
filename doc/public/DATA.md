@@ -429,3 +429,11 @@ EasyORM仅增补元数据表`p_usability_study`与`p_usability_response`及索�
 每study+share+guest+grade派生一个稳定参与ID；200行上限含撤回，在权威锁内检查。明确同意才建行，草稿只供本人读取；提交不可改，撤回原子清空两答案数组与feedback，保留最少参与状态且不重新创建。成员只读提交结果，聚合只读未撤回提交。创建/更新/开放/关闭/删除及参与写入复用版本归属`p_creation_receipt`，回执与数据同事务；原键回放只返当前/missing，手动删研究不清版本回执。
 
 软删和恢复沿现有保留期保留研究/答卷/回执，永久版本图及孤项目图同事务先移除答卷再研究与范围回执；研究不新增文件、配额项、后台任务或独立保留期。整库备份与snapshot/preflight/export表图纳入两表，摘要不输出研究/答案正文或身份。存在研究表时存储清单为formatVersion6/sourceSchema=`immutable-revisions-usability-v1`，`usabilityReferencesChecked:true`只证明完整性检查覆盖，不证明同意有效、研究质量或恢复已验收。应用回退保留新增表/回执，并停止遗漏新图的旧清理与恢复工具。
+
+## 固定修订私有视频
+
+新增EasyORM表`p_revision_video`，与旧表并列增量创建，不重写既有修订或文件。字段为 `id/project_id/version_id/revision_id/title/description/points_json/storage_path/file_name/file_size/sha256/duration_ms/caption_storage_path/caption_file_name/caption_size/caption_sha256/caption_language/caption_label/config_version/creator_id/updater_id/created_at/updated_at`；description和points_json为普通文本列，大小、时长、并发版本和时间为long，字幕六列可空且同组存在。索引覆盖revision_id/created_at/id、version_id和project_id。points_json保存稳定ID及显式同修订页面ID，不储存推断路径或正文索引；新修订不继承视频。
+
+视频与字幕原字节各保存在 `projects/<project>/videos/<random>/content` 的独立不可变目录，无公共静态URL。一个视频最多一个字幕；替换/移除字幕和删除视频在同一数据库事务登记`video-file`清理任务。清理同时检查所有视频行的storage_path与caption_storage_path，包括软删父资源保留的引用；文件已不存在视为幂等成功。软删、恢复和重启不释放视频边界或丢弃数据，父版本/项目永久清理沿原图分批删除引用并登记文件任务，只有实际文件清理成功后才释放原父资源容量。
+
+所有视频写入使用现有p_creation_receipt：resource_id由逻辑版本拥有，revision_id绑定精确修订；视频ID及全部输入进入指纹。删除视频保留回执，原键返回current/missing；版本永久清理结束去重。不得只备份视频表或当前逻辑版本路径：必须同窗口保存完整55表、原型及上传文件根、外置配置，清单包含视频/字幕原始行摘要、固定关联、格式、规范路径、大小与SHA-256审计。

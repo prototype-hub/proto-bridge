@@ -83,6 +83,23 @@ public final class SafePaths {
         return canonical;
     }
 
+    /** 视频和字幕共用不可变视频文件命名空间；原始名称仅用于下载。 */
+    public static Path videoFile(Path root, String projectId, String storagePath) {
+        canonicalVideoFilePath(projectId, storagePath);
+        return within(root, storagePath);
+    }
+
+    public static String canonicalVideoFilePath(String projectId, String storagePath) {
+        String prefix = "projects/" + id(projectId) + "/videos/";
+        if (storagePath == null
+                || !storagePath.startsWith(prefix)
+                || !storagePath.endsWith("/content")) throw PrototypeHubException.invalidPath();
+        String storage = storagePath.substring(prefix.length(), storagePath.length() - 8);
+        String canonical = prefix + id(storage) + "/content";
+        if (!canonical.equals(storagePath)) throw PrototypeHubException.invalidPath();
+        return canonical;
+    }
+
     /** 规范包独立于资料目录，只有服务端随机目录和固定 content 文件。 */
     public static Path designTokenPackage(Path root, String projectId, String storagePath) {
         canonicalDesignTokenPackagePath(projectId, storagePath);

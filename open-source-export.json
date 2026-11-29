@@ -23,6 +23,9 @@
     "bootstrap/docker-entrypoint.sh",
     "bootstrap/pom.xml",
     "bootstrap/.dockerignore",
+    "bootstrap/src/test/resources/video/original.mp4",
+    "modules/prototype-hub-manager/src/test/resources/video/original.mp4",
+    "tools/fixtures/runtime-video/original.mp4",
     ".mvn/maven.config"
   ],
   "directories": [

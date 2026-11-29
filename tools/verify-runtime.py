@@ -41,7 +41,7 @@ REVIEW_TABLES = ('p_review_guest', 'p_review_challenge', 'p_review_session', 'p_
                  'p_review_unverified_guest', 'p_review_invitation', 'p_review_thread',
                  'p_review_message', 'p_review_event')
 BUSINESS_TABLES = ('p_installation', 'p_project', 'p_project_tag', 'p_project_favorite', 'p_project_member', 'p_preview_session',
-                   'p_version', 'p_revision', 'p_revision_approval', 'p_demo_script', 'p_page_relation', 'p_page_trace_context', 'p_page_trace_decision', 'p_component_code_mapping', 'p_design_token_package', 'p_usability_study', 'p_usability_response', 'p_work_item', 'p_element_description', 'p_page_delivery', 'p_viewport_check', 'p_revision_material', 'p_share', *REVIEW_TABLES,
+                   'p_version', 'p_revision', 'p_revision_approval', 'p_demo_script', 'p_page_relation', 'p_page_trace_context', 'p_page_trace_decision', 'p_component_code_mapping', 'p_design_token_package', 'p_usability_study', 'p_usability_response', 'p_work_item', 'p_element_description', 'p_page_delivery', 'p_viewport_check', 'p_revision_material', 'p_revision_video', 'p_share', *REVIEW_TABLES,
                    'p_review_association', 'p_share_visit', 'p_copy_snapshot', 'p_copy_entry',
                    'p_creation_receipt', 'p_file_cleanup')
 TABLES = (*BUSINESS_TABLES, 's_user', 's_dimension', 's_dimension_user',
@@ -2278,6 +2278,66 @@ INSERT INTO p_file_cleanup(id,resource_type,project_id,version_id,storage_path,c
         self.report['revisionMaterials'] = {'realPrivatePayloadAndSourceMetadataRetained': True,
             'fixedScopeAndOriginalUploadKeyRetained': True, 'originalBytesAndPrivateAttachmentRetained': True}
 
+    def create_revision_video_fixture(self, api, project_id, version_id, revision_id, page_id):
+        """Use original generated H264/AAC media, an original VTT and one fixed-page point."""
+        path = '/api/prototype-hub/versions/' + version_id + '/revisions/' + revision_id + '/videos'
+        original = (Path(__file__).parent / 'fixtures/runtime-video/original.mp4').read_bytes()
+        caption = b'WEBVTT\r\n\r\n00:00.000 --> 00:02.000\r\nOriginal private runtime subtitle\r\n'
+        title, description = 'Private runtime video', 'Private runtime video description'
+        self.secrets_seen.update((title, description, 'Original private runtime subtitle', 'Private point note'))
+        body, content_type = file_multipart('runtime-video.mp4', original, 'video/mp4',
+            (('title', title), ('description', description), ('rightsConfirmed', 'true')))
+        headers = {'Content-Type': content_type, 'Idempotency-Key': uuid.uuid4().hex}
+        uploaded = api.request('POST', path, body, headers=headers)
+        row = uploaded.get('current') or {}
+        require(uploaded.get('outcome') == 'current' and row.get('projectId') == project_id
+                and row.get('versionId') == version_id and row.get('revisionId') == revision_id
+                and row.get('fileName') == 'runtime-video.mp4' and row.get('fileSize') == len(original)
+                and row.get('sha256') == hashlib.sha256(original).hexdigest()
+                and row.get('durationMs') == 4000, 'Video upload lost its original file or fixed scope')
+        points = [{'id': 'runtime-point', 'timeMs': 1000, 'title': 'Runtime point',
+                   'notes': 'Private point note', 'pageId': page_id}]
+        payload = {'expectedVersion': row['configVersion'], 'clientRequestId': uuid.uuid4().hex,
+                   'title': title, 'description': description, 'points': points}
+        row = api.request('PUT', path + '/' + row['id'], payload)['current']
+        caption_body, caption_type = file_multipart('runtime-caption.vtt', caption, 'text/vtt',
+            (('language', 'en'), ('label', 'English'), ('expectedVersion', str(row['configVersion']))))
+        caption_headers = {'Content-Type': caption_type, 'Idempotency-Key': uuid.uuid4().hex}
+        row = api.request('POST', path + '/' + row['id'] + '/caption', caption_body, headers=caption_headers)['current']
+        require(row.get('points') == points and row.get('caption', {}).get('sha256') == hashlib.sha256(caption).hexdigest(),
+                'Video fixture did not retain authored points and original caption')
+        return {'path': path, 'row': row, 'original': original, 'caption': caption,
+                'body': body, 'headers': headers, 'payload': payload,
+                'captionBody': caption_body, 'captionHeaders': caption_headers}
+
+    def verify_revision_video_fixture(self, api, fixture):
+        path, row = fixture['path'], fixture['row']
+        resource = path + '/' + row['id']
+        require(api.request('GET', resource) == row, 'Restored video lost private metadata, points or caption')
+        page = api.request('POST', path + '/_query', {'pageSize': 100})
+        require(page.get('total') == 1 and page.get('data') == [row], 'Restored video list lost its fixed scope')
+        for method, endpoint, body, headers in (
+                ('POST', path, fixture['body'], fixture['headers']),
+                ('PUT', resource, fixture['payload'], None),
+                ('POST', resource + '/caption', fixture['captionBody'], fixture['captionHeaders'])):
+            replay = api.request(method, endpoint, body, **({'headers': headers} if headers else {}))
+            require(replay == {'id': row['id'], 'outcome': 'current', 'current': row},
+                    'Original video operation key did not return current persisted state')
+        for suffix, expected, metadata, media_type in (
+                ('/content', fixture['original'], row, 'video/mp4'),
+                ('/caption/content', fixture['caption'], row['caption'], 'text/vtt')):
+            content, headers = api.request('GET', resource + suffix, raw=True)
+            require(content == expected and len(content) == metadata['fileSize']
+                    and hashlib.sha256(content).hexdigest() == metadata['sha256'],
+                    'Restored video or caption original bytes changed')
+            require(headers.get('Content-Type', '').split(';', 1)[0] == media_type
+                    and headers.get('Content-Disposition', '').startswith('attachment;')
+                    and 'no-store' in headers.get('Cache-Control', '')
+                    and headers.get('X-Content-Type-Options') == 'nosniff',
+                    'Private video or caption attachment boundary changed')
+        self.report['revisionVideos'] = {'originalVideoAndCaptionBytesRetained': True,
+            'privatePointsAndFixedScopeRetained': True, 'originalKeysReadCurrentState': True}
+
     def create_organization_fixture(self, api, project, member):
         path = '/api/prototype-hub/projects/' + project['id']
         original = api.request('GET', path)
@@ -2475,6 +2535,8 @@ INSERT INTO p_file_cleanup(id,resource_type,project_id,version_id,storage_path,c
             api, version['id'], base['revisionId'], base['pageId'], review)
         fixture['revisionMaterial'] = self.create_revision_material_fixture(
             api, project['id'], version['id'], base['revisionId'])
+        fixture['revisionVideo'] = self.create_revision_video_fixture(
+            api, project['id'], version['id'], base['revisionId'], base['pageId'])
         self.current_restore_fixture = fixture
         return fixture
 
@@ -2488,6 +2550,7 @@ INSERT INTO p_file_cleanup(id,resource_type,project_id,version_id,storage_path,c
         self.verify_token_package_fixture(api, fixture['tokenPackages'])
         self.verify_usability_fixture(api, fixture['usabilityStudies'])
         self.verify_revision_material_fixture(api, fixture['revisionMaterial'])
+        self.verify_revision_video_fixture(api, fixture['revisionVideo'])
         work = fixture['workItem']
         require(api.request('POST', work['path'], work['payload']) == work['row'],
                 'Work item receipt replay changed identity or metadata')
@@ -2612,14 +2675,15 @@ UPDATE p_review_event SET create_time=:'event_time'::bigint WHERE thread_id=:'th
         require(clean['integrityErrors'] == 0 and clean['referencesComplete'] and
                 clean.get('demoScriptReferencesChecked') is True and clean.get('organizationReferencesChecked') is True and
                 clean.get('pageTraceabilityReferencesChecked') is True and clean.get('codeMappingReferencesChecked') is True and
-                clean.get('tokenPackageReferencesChecked') is True and clean.get('usabilityReferencesChecked') is True,
+                clean.get('tokenPackageReferencesChecked') is True and clean.get('usabilityReferencesChecked') is True and clean.get('videoReferencesChecked') is True,
                 'Valid current receipt or resource scope was rejected by storage diagnostics')
         require('current_scope_errors|0' in self.sql_script(database, 'preflight-db.sql').splitlines(),
                 'Valid thread, message or association receipt was rejected by preflight')
         before = self.sql_script(database, 'snapshot-db.sql')
         require(any(line.startswith(f'business_table_coverage|{len(BUSINESS_TABLES)}|') for line in before.splitlines()),
                 'Operational snapshot omitted current business tables')
-        variables = {'usability_study': fixture['usabilityStudies']['row']['id'],
+        variables = {'revision_video': fixture['revisionVideo']['row']['id'],
+                     'usability_study': fixture['usabilityStudies']['row']['id'],
                      'usability_response': fixture['usabilityStudies']['participants'][0]['row']['id'],
                      'usability_withdrawn': fixture['usabilityStudies']['participants'][1]['row']['id'],
                      'token_package': fixture['tokenPackages']['row']['id'],
@@ -2693,7 +2757,17 @@ UPDATE p_review_event SET create_time=:'event_time'::bigint WHERE thread_id=:'th
             "UPDATE p_usability_response SET project_id=:'foreign_project' WHERE id=:'usability_response';",
             "UPDATE p_usability_response SET content_version=content_version+1 WHERE id=:'usability_response';",
             "UPDATE p_usability_response SET answers='[]' WHERE id=:'usability_response';",
-            "UPDATE p_usability_response SET feedback='unexpected retained answer' WHERE id=:'usability_withdrawn';")
+            "UPDATE p_usability_response SET feedback='unexpected retained answer' WHERE id=:'usability_withdrawn';",
+            "UPDATE p_revision_video SET project_id=:'foreign_project' WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET revision_id=:'foreign_revision' WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET storage_path='projects/foreign/videos/file/content' WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET sha256='invalid' WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET file_size=104857601 WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET duration_ms=86400001 WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET caption_storage_path=storage_path WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET caption_sha256='invalid' WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET caption_size=1048577 WHERE id=:'revision_video';",
+            "UPDATE p_revision_video SET points_json=jsonb_set(points_json::jsonb,'{0,pageId}','\"missing-page\"')::text WHERE id=:'revision_video';")
         for index, mutation in enumerate(mutations, 1):
             case = 'SQL negative case ' + str(index)
             require(self.sql_script(database, 'snapshot-db.sql', mutation, variables) != before,
@@ -2752,6 +2826,26 @@ UPDATE p_review_event SET create_time=:'event_time'::bigint WHERE thread_id=:'th
         self.report['restoredAssociatedWrite'] = {'targetAuthorPreserved': True,
             'originalAuthorAndAnchorPreserved': True, 'replayCreatedOneMessage': True,
             'revokedAndForeignRevisionDenied': True, 'internalMessagesRemainHidden': True}
+
+    def verify_restored_video_write(self, api, fixture):
+        """A restored member performs a new CAS write, then checks both original and new receipts."""
+        row = fixture['row']; path = fixture['path'] + '/' + row['id']
+        payload = {'expectedVersion': row['configVersion'], 'clientRequestId': uuid.uuid4().hex,
+                   'title': row['title'], 'description': row['description'] + ' Restored write.', 'points': row['points']}
+        saved = api.request('PUT', path, payload)
+        current = saved.get('current') or {}
+        require(saved.get('id') == row['id'] and saved.get('outcome') == 'current'
+                and current.get('configVersion') == row['configVersion'] + 1
+                and current.get('description') == payload['description']
+                and all(current.get(key) == row.get(key) for key in
+                    ('projectId', 'versionId', 'revisionId', 'fileName', 'fileSize', 'sha256', 'durationMs', 'points', 'caption')),
+                'Restored video new CAS write changed immutable bytes, caption or fixed points')
+        require(api.request('PUT', path, payload) == saved
+                and api.request('POST', fixture['path'], fixture['body'], headers=fixture['headers']) == saved
+                and api.request('GET', path) == current,
+                'Restored video new or original receipt did not return current persisted state')
+        self.report['restoredVideoWrite'] = {'newCasWrite': True, 'immutableReferencesPreserved': True,
+                                            'newAndOriginalKeysReadCurrent': True}
 
     def verify_current_retention(self, database, fixture, before, allowed):
         deadline = time.monotonic() + 30
@@ -3066,6 +3160,8 @@ UPDATE p_review_event SET create_time=:'event_time'::bigint WHERE thread_id=:'th
             self.verify_current_graph(restored, current_graph, 'runtime_restored')
         with self.phase('restored-associated-write'):
             self.verify_restored_current_writes(restored, current_graph, 'runtime_restored')
+        with self.phase('restored-video-write'):
+            self.verify_restored_video_write(restored, current_graph['revisionVideo'])
         if self.args.frontend_dir:
             with self.phase('live-browser-on-restored-jar'):
                 self.clear_business_data(restored)
