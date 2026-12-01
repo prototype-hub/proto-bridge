@@ -93,6 +93,7 @@ class PrototypeReplacementReceiptTest {
                         access,
                         null,
                         null,
+                        null,
                         null);
         StepVerifier.create(service.operation("version", null))
                 .expectError(PrototypeHubException.class)

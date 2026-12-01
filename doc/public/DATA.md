@@ -437,3 +437,6 @@ EasyORM仅增补元数据表`p_usability_study`与`p_usability_response`及索�
 视频与字幕原字节各保存在 `projects/<project>/videos/<random>/content` 的独立不可变目录，无公共静态URL。一个视频最多一个字幕；替换/移除字幕和删除视频在同一数据库事务登记`video-file`清理任务。清理同时检查所有视频行的storage_path与caption_storage_path，包括软删父资源保留的引用；文件已不存在视为幂等成功。软删、恢复和重启不释放视频边界或丢弃数据，父版本/项目永久清理沿原图分批删除引用并登记文件任务，只有实际文件清理成功后才释放原父资源容量。
 
 所有视频写入使用现有p_creation_receipt：resource_id由逻辑版本拥有，revision_id绑定精确修订；视频ID及全部输入进入指纹。删除视频保留回执，原键返回current/missing；版本永久清理结束去重。不得只备份视频表或当前逻辑版本路径：必须同窗口保存完整55表、原型及上传文件根、外置配置，清单包含视频/字幕原始行摘要、固定关联、格式、规范路径、大小与SHA-256审计。
+
+
+固定快照物化继续使用现p_version/p_revision及创建回执，不新增基础表或共享存储引用。新逻辑版本仍计一个名额，已有逻辑版本增加新rid不再计版本；每个新rid保持独占storage_path、完整原manifest和entry，同project/version/rid的读取/预览/分享约束不变。复制前逐文件检查规范路径、非符号链接、大小/SHA及预算，源文件缺失或失配时不发布候选；确认回滚可清候选，事务结果未知保留。没有原型来源声明时允许物化目录不含original.zip，不能把site重新打包后称作原上传ZIP。可选模块的商业元数据仍只存其独立模块，不能放入基础数据图。
