@@ -50,7 +50,8 @@ class PrototypeHubRequestBoundaryTest {
                         access,
                         mock(PrototypeRevisionService.class),
                         mock(PrototypeManifestBuilder.class),
-                        mock(PrototypeRevisionMaterialService.class));
+                        mock(PrototypeRevisionMaterialService.class),
+                        mock(com.gaiys.proto.prototypehub.storage.copy.FixedSnapshotFiles.class));
         Mono<PrototypeVersionEntity> result =
                 replace
                         ? upload.update("version", "Release", "a".repeat(2001), file)

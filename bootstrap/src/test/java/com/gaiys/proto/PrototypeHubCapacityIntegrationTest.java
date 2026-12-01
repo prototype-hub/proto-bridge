@@ -36,6 +36,7 @@ import com.gaiys.proto.prototypehub.service.PrototypeUploadService;
 import com.gaiys.proto.prototypehub.service.PrototypeVersionService;
 import com.gaiys.proto.prototypehub.service.license.PrototypeCapacityPolicy;
 import com.gaiys.proto.prototypehub.storage.builder.PrototypeManifestBuilder;
+import com.gaiys.proto.prototypehub.storage.copy.FixedSnapshotFiles;
 import com.gaiys.proto.prototypehub.storage.extractor.SecureZipExtractor;
 import com.gaiys.proto.prototypehub.storage.work.FileWork;
 import com.gaiys.proto.prototypehub.web.request.ProjectRequest;
@@ -154,6 +155,7 @@ class PrototypeHubCapacityIntegrationTest {
     @Autowired PrototypeInstallationService installations;
     @Autowired PrototypeStorageService storage;
     @Autowired SecureZipExtractor extractor;
+    @Autowired FixedSnapshotFiles snapshotFiles;
     @Autowired FileWork work;
     @Autowired FileCleanupService cleanup;
     @Autowired ReactiveRepository<PrototypeRevisionVideoEntity, String> videoRows;
@@ -1049,7 +1051,8 @@ class PrototypeHubCapacityIntegrationTest {
                         access,
                         revisions,
                         manifests,
-                        materials);
+                        materials,
+                        snapshotFiles);
         Mono<PrototypeVersionEntity> operation =
                 replace
                         ? asAdmin(

@@ -29,6 +29,7 @@ import com.gaiys.proto.prototypehub.service.PrototypeStorageService;
 import com.gaiys.proto.prototypehub.service.PrototypeUploadService;
 import com.gaiys.proto.prototypehub.service.PrototypeVersionService;
 import com.gaiys.proto.prototypehub.storage.builder.PrototypeManifestBuilder;
+import com.gaiys.proto.prototypehub.storage.copy.FixedSnapshotFiles;
 import com.gaiys.proto.prototypehub.storage.extractor.SecureZipExtractor;
 import com.gaiys.proto.prototypehub.storage.work.FileWork;
 import io.r2dbc.spi.Connection;
@@ -135,6 +136,7 @@ class PrototypeHubRevisionIntegrationTest {
     @Autowired PrototypeCreationReceiptService receipts;
     @Autowired PrototypeStorageService storage;
     @Autowired SecureZipExtractor extractor;
+    @Autowired FixedSnapshotFiles snapshotFiles;
     @Autowired PrototypeManifestBuilder manifests;
     @Autowired FileWork work;
     @Autowired TransactionalOperator transactions;
@@ -1505,7 +1507,8 @@ class PrototypeHubRevisionIntegrationTest {
                         access,
                         revisions,
                         manifests,
-                        materials);
+                        materials,
+                        snapshotFiles);
         Sinks.One<Void> fileRelease = Sinks.one();
         fileRelease.tryEmitEmpty();
         var operation =
@@ -1599,7 +1602,8 @@ class PrototypeHubRevisionIntegrationTest {
                         access,
                         revisions,
                         manifests,
-                        materials);
+                        materials,
+                        snapshotFiles);
         Sinks.One<Void> fileRelease = Sinks.one();
         fileRelease.tryEmitEmpty();
         var operation =
@@ -1670,7 +1674,8 @@ class PrototypeHubRevisionIntegrationTest {
                         access,
                         revisions,
                         manifests,
-                        materials);
+                        materials,
+                        snapshotFiles);
         Sinks.One<Void> fileRelease = Sinks.one();
         fileRelease.tryEmitEmpty();
         assertThrows(
@@ -1807,7 +1812,8 @@ class PrototypeHubRevisionIntegrationTest {
                         access,
                         revisions,
                         manifests,
-                        materials);
+                        materials,
+                        snapshotFiles);
         Sinks.One<Void> release = Sinks.one();
         release.tryEmitEmpty();
         assertThrows(

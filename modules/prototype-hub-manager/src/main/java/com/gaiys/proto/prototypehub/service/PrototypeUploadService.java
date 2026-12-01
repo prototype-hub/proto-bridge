@@ -7,6 +7,7 @@ import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeStorageService.UploadPaths;
 import com.gaiys.proto.prototypehub.service.validation.RevisionMaterialSource;
 import com.gaiys.proto.prototypehub.storage.builder.PrototypeManifestBuilder;
+import com.gaiys.proto.prototypehub.storage.copy.FixedSnapshotFiles;
 import com.gaiys.proto.prototypehub.storage.extractor.SecureZipExtractor;
 import com.gaiys.proto.prototypehub.storage.work.FileWork;
 import com.gaiys.proto.prototypehub.web.request.RevisionMaterialRequests;
@@ -18,6 +19,7 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.AllArgsConstructor;
@@ -53,6 +55,7 @@ public class PrototypeUploadService {
     private final PrototypeManifestBuilder manifests;
 
     private final PrototypeRevisionMaterialService materials;
+    private final FixedSnapshotFiles snapshotFiles;
 
     public Mono<PrototypeVersionEntity> upload(
             String project, String name, String description, FilePart file, String actor) {
@@ -294,6 +297,272 @@ public class PrototypeUploadService {
                         });
     }
 
+    /**
+     * 将已授权固定快照原字节物化为新逻辑版本。调用方负责自己的菜单/权益准入； callbacks只在既有短事务内操作数据库，不得执行文件I/O或包外层事务。
+     * beforePersist可取得账号等前置锁并重验当前意图；afterPersist与CE版本/回执原子提交。
+     */
+    public Mono<PrototypeVersionEntity> createFromSnapshot(
+            String sourceVersionId,
+            String sourceRevisionId,
+            String expectedManifestSha256,
+            String name,
+            String description,
+            String key,
+            Supplier<Mono<Void>> beforePersist,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
+        return materialize(
+                sourceVersionId,
+                sourceRevisionId,
+                expectedManifestSha256,
+                null,
+                name,
+                description,
+                null,
+                key,
+                beforePersist,
+                afterPersist);
+    }
+
+    /** 固定快照整包替换既有版本，保留原expected/CAS/回执与候选清理语义。 */
+    public Mono<PrototypeVersionEntity> replaceFromSnapshot(
+            String sourceVersionId,
+            String sourceRevisionId,
+            String expectedManifestSha256,
+            String targetVersionId,
+            String expectedTargetRevisionId,
+            String key,
+            Supplier<Mono<Void>> beforePersist,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
+        return access.requireVersion(targetVersionId, PrototypeProjectAccessService.Action.EDIT)
+                .flatMap(
+                        target ->
+                                materialize(
+                                        sourceVersionId,
+                                        sourceRevisionId,
+                                        expectedManifestSha256,
+                                        target,
+                                        target.getVersionName(),
+                                        target.getDescription(),
+                                        expectedTargetRevisionId,
+                                        key,
+                                        beforePersist,
+                                        afterPersist));
+    }
+
+    private Mono<PrototypeVersionEntity> materialize(
+            String sourceVersionId,
+            String sourceRevisionId,
+            String expectedManifestSha256,
+            PrototypeVersionEntity target,
+            String name,
+            String description,
+            String expectedTargetRevisionId,
+            String key,
+            Supplier<Mono<Void>> beforePersist,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
+        return access.current()
+                .flatMap(
+                        actor ->
+                                sourceForCopy(
+                                                sourceVersionId,
+                                                sourceRevisionId,
+                                                expectedManifestSha256,
+                                                target)
+                                        .flatMap(
+                                                fixed ->
+                                                        materializeFixed(
+                                                                actor.userId(),
+                                                                fixed,
+                                                                target,
+                                                                name,
+                                                                description,
+                                                                expectedTargetRevisionId,
+                                                                key,
+                                                                beforePersist,
+                                                                afterPersist)))
+                .checkpoint("prototype-hub/snapshot/materialize");
+    }
+
+    private Mono<PrototypeRevisionEntity> sourceForCopy(
+            String versionId,
+            String revisionId,
+            String manifestSha256,
+            PrototypeVersionEntity target) {
+        return access.requireVersion(versionId, PrototypeProjectAccessService.Action.READ)
+                .flatMap(version -> revisions.requireManifest(version, revisionId))
+                .map(
+                        fixed -> {
+                            if (!fixed.getManifestSha256().equals(manifestSha256)
+                                    || (target != null
+                                            && !fixed.getProjectId().equals(target.getProjectId())))
+                                throw versionConflict();
+                            return fixed;
+                        });
+    }
+
+    private Mono<PrototypeVersionEntity> materializeFixed(
+            String actor,
+            PrototypeRevisionEntity fixed,
+            PrototypeVersionEntity target,
+            String name,
+            String description,
+            String expectedTargetRevisionId,
+            String key,
+            Supplier<Mono<Void>> beforePersist,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
+        String versionId = target == null ? PrototypeShareService.random() : target.getId();
+        String revisionId = PrototypeShareService.random();
+        String storageId = target == null ? versionId : versionId + "-revision-" + revisionId;
+        // 替换的名称/说明来自目标当前投影而非客户端意图，不能让其后续变化改变同一copy请求指纹。
+        var request =
+                copyRequest(actor, fixed, target, name, description, expectedTargetRevisionId, key);
+        var attempt = new UploadAttempt();
+        return Mono.usingWhen(
+                Mono.just(attempt),
+                acquired ->
+                        prepareUpload(fixed.getProjectId(), storageId, acquired)
+                                .flatMap(
+                                        paths ->
+                                                copyAndPersist(
+                                                        actor,
+                                                        fixed,
+                                                        target,
+                                                        name,
+                                                        description,
+                                                        expectedTargetRevisionId,
+                                                        request,
+                                                        acquired,
+                                                        paths,
+                                                        storageId,
+                                                        revisionId,
+                                                        beforePersist,
+                                                        afterPersist)),
+                ignored -> cleanup(fixed.getProjectId(), storageId, attempt),
+                (ignored, error) -> cleanup(fixed.getProjectId(), storageId, attempt),
+                ignored -> cleanup(fixed.getProjectId(), storageId, attempt));
+    }
+
+    private PrototypeCreationReceiptService.Request copyRequest(
+            String actor,
+            PrototypeRevisionEntity source,
+            PrototypeVersionEntity target,
+            String name,
+            String description,
+            String expectedTargetRevisionId,
+            String key) {
+        return target == null
+                ? receipts.request(
+                        actor,
+                        "copy-version",
+                        source.getVersionId(),
+                        key,
+                        source.getVersionId(),
+                        source.getId(),
+                        source.getManifestSha256(),
+                        name.trim(),
+                        description)
+                : receipts.request(
+                        actor,
+                        "copy-revision",
+                        target.getId(),
+                        key,
+                        source.getVersionId(),
+                        source.getId(),
+                        source.getManifestSha256(),
+                        expectedTargetRevisionId);
+    }
+
+    private Mono<PrototypeVersionEntity> copyAndPersist(
+            String actor,
+            PrototypeRevisionEntity fixed,
+            PrototypeVersionEntity target,
+            String name,
+            String description,
+            String expectedTargetRevisionId,
+            PrototypeCreationReceiptService.Request request,
+            UploadAttempt attempt,
+            UploadPaths paths,
+            String storageId,
+            String revisionId,
+            Supplier<Mono<Void>> beforePersist,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
+        return work.call(() -> copyFilesNow(fixed, paths, attempt))
+                .flatMap(
+                        manifest ->
+                                persistCopy(
+                                        actor,
+                                        fixed,
+                                        target,
+                                        name,
+                                        description,
+                                        expectedTargetRevisionId,
+                                        request,
+                                        attempt,
+                                        manifest,
+                                        storageId,
+                                        revisionId,
+                                        beforePersist,
+                                        afterPersist));
+    }
+
+    /** 取消可能早于阻塞文件写入结束，沿既有物理finally握手后才允许候选清理。 */
+    private PrototypeManifestBuilder.Built copyFilesNow(
+            PrototypeRevisionEntity source, UploadPaths paths, UploadAttempt attempt)
+            throws Exception {
+        if (!attempt.beginWriting()) throw new CancellationException();
+        try {
+            return snapshotFiles.copy(source, paths);
+        } finally {
+            attempt.completeWriting();
+        }
+    }
+
+    private Mono<PrototypeVersionEntity> persistCopy(
+            String actor,
+            PrototypeRevisionEntity source,
+            PrototypeVersionEntity target,
+            String name,
+            String description,
+            String expectedTargetRevisionId,
+            PrototypeCreationReceiptService.Request request,
+            UploadAttempt attempt,
+            PrototypeManifestBuilder.Built manifest,
+            String storageId,
+            String revisionId,
+            Supplier<Mono<Void>> beforePersist,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
+        var noMaterial = RevisionMaterialSource.of(new RevisionMaterialRequests.Source());
+        return target == null
+                ? createAndPersistVersionWithHooks(
+                        source.getProjectId(),
+                        storageId,
+                        name,
+                        description,
+                        source.getEntryFile(),
+                        actor,
+                        attempt,
+                        request,
+                        manifest,
+                        noMaterial,
+                        beforePersist,
+                        afterPersist)
+                : replaceVersionWithHooks(
+                        target,
+                        name,
+                        description,
+                        storageId,
+                        source.getEntryFile(),
+                        revisionId,
+                        actor,
+                        manifest,
+                        attempt,
+                        noMaterial,
+                        expectedTargetRevisionId,
+                        request,
+                        beforePersist,
+                        afterPersist);
+    }
+
     private Mono<UploadPaths> prepareUpload(
             String project, String storageId, UploadAttempt attempt) {
         return work.call(
@@ -385,6 +654,34 @@ public class PrototypeUploadService {
             PrototypeCreationReceiptService.Request request,
             PrototypeManifestBuilder.Built manifest,
             RevisionMaterialSource source) {
+        return createAndPersistVersionWithHooks(
+                project,
+                id,
+                name,
+                description,
+                entry,
+                actor,
+                attempt,
+                request,
+                manifest,
+                source,
+                Mono::empty,
+                ignored -> Mono.empty());
+    }
+
+    private Mono<PrototypeVersionEntity> createAndPersistVersionWithHooks(
+            String project,
+            String id,
+            String name,
+            String description,
+            String entry,
+            String actor,
+            UploadAttempt attempt,
+            PrototypeCreationReceiptService.Request request,
+            PrototypeManifestBuilder.Built manifest,
+            RevisionMaterialSource source,
+            Supplier<Mono<Void>> beforePersist,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
         PrototypeVersionEntity version = new PrototypeVersionEntity();
         version.setId(id);
         version.setProjectId(project);
@@ -405,8 +702,8 @@ public class PrototypeUploadService {
                 .flatMap(
                         material -> {
                             Mono<PrototypeVersionEntity> creation =
-                                    installations
-                                            .lock()
+                                    Mono.defer(beforePersist)
+                                            .then(installations.lock())
                                             .then(access.tryLockProject(project))
                                             .then(projects.findActiveById(project).hasElement())
                                             .flatMap(
@@ -423,11 +720,15 @@ public class PrototypeUploadService {
                                                                                             version,
                                                                                             revision,
                                                                                             request,
-                                                                                            material))
+                                                                                            material,
+                                                                                            afterPersist))
                                                                     : replayOrCreateVersion(
-                                                                            false, version,
-                                                                            revision, request,
-                                                                            material));
+                                                                            false,
+                                                                            version,
+                                                                            revision,
+                                                                            request,
+                                                                            material,
+                                                                            afterPersist));
                             return inUploadTransaction(
                                     attempt, creation, result -> id.equals(result.getId()));
                         });
@@ -438,7 +739,8 @@ public class PrototypeUploadService {
             PrototypeVersionEntity version,
             PrototypeRevisionEntity revision,
             PrototypeCreationReceiptService.Request request,
-            Optional<PrototypeRevisionMaterialEntity> material) {
+            Optional<PrototypeRevisionMaterialEntity> material,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
         return receipts.replayReceipt(
                         request,
                         receipt -> {
@@ -482,11 +784,16 @@ public class PrototypeUploadService {
                         Mono.defer(
                                 () ->
                                         insertWithinCapacity(
-                                                projectExists,
-                                                version,
-                                                revision,
-                                                request,
-                                                material)));
+                                                        projectExists,
+                                                        version,
+                                                        revision,
+                                                        request,
+                                                        material)
+                                                .flatMap(
+                                                        created ->
+                                                                afterPersist
+                                                                        .apply(created)
+                                                                        .thenReturn(created))));
     }
 
     private Mono<PrototypeVersionEntity> insertWithinCapacity(
@@ -580,6 +887,38 @@ public class PrototypeUploadService {
             String expectedRevisionId,
             PrototypeCreationReceiptService.Request request,
             Supplier<Mono<Void>> commitAuthorization) {
+        return replaceVersionWithHooks(
+                old,
+                name,
+                description,
+                replacement,
+                entry,
+                revisionId,
+                actor,
+                manifest,
+                attempt,
+                source,
+                expectedRevisionId,
+                request,
+                commitAuthorization,
+                ignored -> Mono.empty());
+    }
+
+    private Mono<PrototypeVersionEntity> replaceVersionWithHooks(
+            PrototypeVersionEntity old,
+            String name,
+            String description,
+            String replacement,
+            String entry,
+            String revisionId,
+            String actor,
+            PrototypeManifestBuilder.Built manifest,
+            UploadAttempt attempt,
+            RevisionMaterialSource source,
+            String expectedRevisionId,
+            PrototypeCreationReceiptService.Request request,
+            Supplier<Mono<Void>> commitAuthorization,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
         PrototypeRevisionEntity revision = revisions.candidate(old, revisionId, manifest);
         revision.setVersionName(name.trim());
         revision.setDescription(description);
@@ -650,6 +989,10 @@ public class PrototypeUploadService {
                                                                                                                                                 old
                                                                                                                                                         .getId(),
                                                                                                                                                 revisionId))
+                                                                                                                        .then(
+                                                                                                                                afterPersist
+                                                                                                                                        .apply(
+                                                                                                                                                updated))
                                                                                                                         .thenReturn(
                                                                                                                                 updated));
                                                                                     })));
