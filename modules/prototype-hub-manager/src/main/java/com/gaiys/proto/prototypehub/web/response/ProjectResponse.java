@@ -1,6 +1,7 @@
 package com.gaiys.proto.prototypehub.web.response;
 
 import com.gaiys.proto.prototypehub.entity.PrototypeProjectEntity;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
@@ -24,7 +25,8 @@ public record ProjectResponse(
         Long archivedTime,
         long organizationVersion,
         boolean favorite,
-        long favoriteVersion) {
+        long favoriteVersion,
+        String projectType) {
     public ProjectResponse withPersonalOrganization(
             List<String> labels, boolean saved, long version) {
         return new ProjectResponse(
@@ -45,7 +47,8 @@ public record ProjectResponse(
                 archivedTime,
                 organizationVersion,
                 saved,
-                version);
+                version,
+                projectType);
     }
 
     public static ProjectResponse from(
@@ -68,6 +71,7 @@ public record ProjectResponse(
                 p.getArchivedTime(),
                 p.getOrganizationVersion() == null ? 0 : p.getOrganizationVersion(),
                 false,
-                0);
+                0,
+                PrototypeContentCatalog.canonical(p.getProjectType()));
     }
 }

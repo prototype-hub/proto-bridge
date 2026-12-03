@@ -32,3 +32,5 @@ doc/*
 !doc/SOURCE_PROVENANCE.md
 !doc/DEPENDENCY_BASELINE.md
 /build-and-push-docker.sh
+
+/modules/prototype-design-manager/

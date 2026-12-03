@@ -20,7 +20,8 @@ public record ShareResponse(
         @Schema(description = "快照模式：fixed 或 latest") String revisionMode,
         @Schema(description = "固定模式绑定的快照标识，latest 为空") String revisionId,
         @Schema(description = "是否永久撤销") boolean revoked,
-        @Schema(description = "配置并发版本") long configVersion) {
+        @Schema(description = "配置并发版本") long configVersion,
+        boolean allowDownload) {
     public static ShareResponse from(PrototypeShareEntity s) {
         return new ShareResponse(
                 s.getId(),
@@ -37,6 +38,7 @@ public record ShareResponse(
                 s.getRevisionMode() == null ? "fixed" : s.getRevisionMode(),
                 s.getRevisionId(),
                 Boolean.TRUE.equals(s.getRevoked()),
-                s.getConfigVersion() == null ? 0 : s.getConfigVersion());
+                s.getConfigVersion() == null ? 0 : s.getConfigVersion(),
+                Boolean.TRUE.equals(s.getAllowDownload()));
     }
 }

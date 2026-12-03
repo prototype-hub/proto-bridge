@@ -5,6 +5,8 @@ import com.gaiys.proto.prototypehub.entity.PrototypeRevisionMaterialEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeStorageService.UploadPaths;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import com.gaiys.proto.prototypehub.service.validation.RevisionMaterialSource;
 import com.gaiys.proto.prototypehub.storage.builder.PrototypeManifestBuilder;
 import com.gaiys.proto.prototypehub.storage.copy.FixedSnapshotFiles;
@@ -16,6 +18,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.security.DigestInputStream;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
@@ -24,6 +27,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionSynchronization;
@@ -56,6 +60,13 @@ public class PrototypeUploadService {
 
     private final PrototypeRevisionMaterialService materials;
     private final FixedSnapshotFiles snapshotFiles;
+
+    private final PrototypeContentCatalog content = new PrototypeContentCatalog();
+
+    @Autowired(required = false)
+    void contentProviders(List<PrototypeContentProvider> providers) {
+        content.register(providers);
+    }
 
     public Mono<PrototypeVersionEntity> upload(
             String project, String name, String description, FilePart file, String actor) {
@@ -511,6 +522,7 @@ public class PrototypeUploadService {
             throws Exception {
         if (!attempt.beginWriting()) throw new CancellationException();
         try {
+            attempt.contentMetadataJson = source.getContentMetadataJson();
             return snapshotFiles.copy(source, paths);
         } finally {
             attempt.completeWriting();
@@ -577,20 +589,37 @@ public class PrototypeUploadService {
     }
 
     private Mono<String> receiveAndExtract(
-            FilePart file, UploadPaths paths, UploadAttempt attempt) {
+            String projectId, FilePart file, UploadPaths paths, UploadAttempt attempt) {
         // 接收完成后才解压，阻塞 ZIP 操作沿用 FileWork 的专用调度边界。
-        return storage.receive(file, paths.zip())
-                .then(
-                        work.call(
-                                () -> {
-                                    // 取消仅会 interrupt 调度线程；ZIP/文件库可能继续写，必须等物理 finally 才删除目录。
-                                    if (!attempt.beginWriting()) throw new CancellationException();
-                                    try {
-                                        return extractor.extract(paths.zip(), paths.site());
-                                    } finally {
-                                        attempt.completeWriting();
-                                    }
-                                }));
+        return projects.requireById(projectId)
+                .flatMap(
+                        project -> {
+                            content.validate(project.getProjectType(), file.filename());
+                            var provider = content.require(project.getProjectType());
+                            return storage.receive(file, paths.zip())
+                                    .then(
+                                            work.call(
+                                                    () -> {
+                                                        // 取消仅会 interrupt 调度线程；ZIP/文件库可能继续写，必须等物理
+                                                        // finally 才删除目录。
+                                                        if (!attempt.beginWriting())
+                                                            throw new CancellationException();
+                                                        try {
+                                                            if (provider == null)
+                                                                return extractor.extract(
+                                                                        paths.zip(), paths.site());
+                                                            var imported =
+                                                                    provider.importFiles(
+                                                                            paths.zip(),
+                                                                            paths.site());
+                                                            attempt.contentMetadataJson =
+                                                                    imported.metadataJson();
+                                                            return imported.entryFile();
+                                                        } finally {
+                                                            attempt.completeWriting();
+                                                        }
+                                                    }));
+                        });
     }
 
     /** 接收、解压和散列均先完成，再进入持锁的短事务。 */
@@ -605,7 +634,7 @@ public class PrototypeUploadService {
             RevisionMaterialSource source,
             UploadPaths paths,
             UploadAttempt attempt) {
-        return receiveAndExtract(file, paths, attempt)
+        return receiveAndExtract(project, file, paths, attempt)
                 .flatMap(
                         entry ->
                                 work.call(() -> manifests.build(paths.site(), entry))
@@ -696,6 +725,7 @@ public class PrototypeUploadService {
         version.setCurrentRevisionId(PrototypeShareService.random());
         PrototypeRevisionEntity revision =
                 revisions.candidate(version, version.getCurrentRevisionId(), manifest);
+        revision.setContentMetadataJson(attempt.contentMetadataJson);
         // 解压完成后按安装→项目持锁，与换证串行；回执、计数和INSERT共用短事务，不在锁内做文件I/O。
         return materials
                 .preparePrototype(revision, source)
@@ -831,7 +861,11 @@ public class PrototypeUploadService {
                         prepareUpload(old.getProjectId(), replacement, acquired)
                                 .flatMap(
                                         paths ->
-                                                receiveAndExtract(file, paths, acquired)
+                                                receiveAndExtract(
+                                                                old.getProjectId(),
+                                                                file,
+                                                                paths,
+                                                                acquired)
                                                         .flatMap(
                                                                 entry ->
                                                                         work.call(
@@ -920,6 +954,7 @@ public class PrototypeUploadService {
             Supplier<Mono<Void>> commitAuthorization,
             Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
         PrototypeRevisionEntity revision = revisions.candidate(old, revisionId, manifest);
+        revision.setContentMetadataJson(attempt.contentMetadataJson);
         revision.setVersionName(name.trim());
         revision.setDescription(description);
         revision.setStoragePath(storage.relativeSitePath(old.getProjectId(), replacement));
@@ -1107,6 +1142,7 @@ public class PrototypeUploadService {
     /** 每次订阅独占的上传状态；协调事务登记与取消，仅在确认最终结果后释放候选目录。 */
     private static final class UploadAttempt {
         private final Sinks.One<UploadOutcome> completion = Sinks.one();
+        private String contentMetadataJson;
         private final Sinks.One<Void> writeCompletion = Sinks.one();
         private int activeWrites;
         private boolean writeClosed;
@@ -1200,7 +1236,9 @@ public class PrototypeUploadService {
             throw PrototypeHubException.badRequest(
                     "error.prototype-hub.version_description_invalid",
                     "PROTOTYPE_HUB_VERSION_DESCRIPTION_INVALID");
-        if (file == null || !file.filename().toLowerCase(Locale.ROOT).endsWith(".zip"))
+        if (file == null
+                || !(file.filename().toLowerCase(Locale.ROOT).endsWith(".zip")
+                        || file.filename().toLowerCase(Locale.ROOT).endsWith(".fig")))
             throw PrototypeHubException.badRequest(
                     "error.prototype-hub.zip_required", "PROTOTYPE_HUB_ZIP_REQUIRED");
     }

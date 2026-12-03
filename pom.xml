@@ -335,6 +335,10 @@
     </build>
     <profiles>
         <profile>
+            <id>design</id>
+            <modules><module>modules/prototype-design-manager</module></modules>
+        </profile>
+        <profile>
             <id>release-audit</id>
             <build>
                 <resources>

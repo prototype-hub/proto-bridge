@@ -131,6 +131,10 @@
     </build>
     <profiles>
         <profile>
+            <id>design</id>
+            <dependencies><dependency><groupId>com.gaiys.proto.design</groupId><artifactId>prototype-design-manager</artifactId><version>${project.version}</version></dependency></dependencies>
+        </profile>
+        <profile>
             <id>release-audit</id>
             <build>
                 <plugins>
