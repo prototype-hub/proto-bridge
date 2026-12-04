@@ -591,7 +591,9 @@ public class PrototypeUploadService {
     private Mono<String> receiveAndExtract(
             String projectId, FilePart file, UploadPaths paths, UploadAttempt attempt) {
         // 接收完成后才解压，阻塞 ZIP 操作沿用 FileWork 的专用调度边界。
-        return projects.requireById(projectId)
+        // 这里只选择上传解析器；活动状态和已删除资源的旧回执仍在提交锁内重验。
+        return projects.findById(projectId)
+                .switchIfEmpty(Mono.error(() -> PrototypeHubException.missing("project")))
                 .flatMap(
                         project -> {
                             content.validate(project.getProjectType(), file.filename());
