@@ -19,4 +19,42 @@ public record PublicShareResponse(
         @Schema(description = "该分享是否已显式开启访客身份") boolean reviewEnabled,
         @Schema(description = "邮箱身份是否已开启且验证邮件可用") boolean reviewAvailable,
         @Schema(description = "授权后可见的未验证访客策略") boolean reviewUnverifiedAllowed,
-        @Schema(description = "授权成功后返回的24小时外层访问票据；加载成功后确认，不是访客身份") String visitTicket) {}
+        @Schema(description = "授权成功后返回的24小时外层访问票据；加载成功后确认，不是访客身份") String visitTicket,
+        String projectType,
+        boolean allowDownload) {
+    public PublicShareResponse(
+            String token,
+            String projectName,
+            String versionName,
+            boolean passwordRequired,
+            Long expiresAt,
+            String accessKey,
+            String runtimeBaseUrl,
+            String previewUrl,
+            String revisionId,
+            String revisionMode,
+            String pagesUrl,
+            boolean reviewEnabled,
+            boolean reviewAvailable,
+            boolean reviewUnverifiedAllowed,
+            String visitTicket) {
+        this(
+                token,
+                projectName,
+                versionName,
+                passwordRequired,
+                expiresAt,
+                accessKey,
+                runtimeBaseUrl,
+                previewUrl,
+                revisionId,
+                revisionMode,
+                pagesUrl,
+                reviewEnabled,
+                reviewAvailable,
+                reviewUnverifiedAllowed,
+                visitTicket,
+                "prototype",
+                false);
+    }
+}

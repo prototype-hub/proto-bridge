@@ -140,6 +140,7 @@ public class PrototypeShareService
         share.setToken(random());
         share.setAccessKey(random());
         share.setEnabled(true);
+        share.setAllowDownload(Boolean.TRUE.equals(input.allowDownload()));
         share.setReviewEnabled(false);
         share.setReviewAllowUnverified(false);
         share.setReviewAllowComment(false);
@@ -213,6 +214,8 @@ public class PrototypeShareService
                 .flatMap(version -> targetRevision(version, input.revisionMode(), targetId))
                 .flatMap(
                         revision -> {
+                            if (input.allowDownload() != null)
+                                share.setAllowDownload(input.allowDownload());
                             share.setDescription(input.description());
                             share.setExpiresAt(input.expiresAt());
                             share.setRevisionMode(input.revisionMode().name());
@@ -323,6 +326,9 @@ public class PrototypeShareService
                         .set(PrototypeShareEntity::getAccessKey, share.getAccessKey())
                         .set(PrototypeShareEntity::getEnabled, share.getEnabled())
                         .set(
+                                PrototypeShareEntity::getAllowDownload,
+                                Boolean.TRUE.equals(share.getAllowDownload()))
+                        .set(
                                 PrototypeShareEntity::getReviewEnabled,
                                 Boolean.TRUE.equals(share.getReviewEnabled()))
                         .set(
@@ -401,10 +407,17 @@ public class PrototypeShareService
     /** 每个资源请求校验当前分享状态和同一快照凭据；latest 不重新解析 current，避免混用不同发布的资源。 */
     public Mono<PrototypeRevisionEntity> requireRevisionAccess(
             String token, String key, String revisionId) {
+        return requireRevisionAccess(token, key, revisionId, false);
+    }
+
+    private Mono<PrototypeRevisionEntity> requireRevisionAccess(
+            String token, String key, String revisionId, boolean download) {
+        // One current share snapshot binds export permission, revision and key together.
         return requireActive(token)
                 .filter(
                         share ->
-                                revisionId != null
+                                (!download || Boolean.TRUE.equals(share.getAllowDownload()))
+                                        && revisionId != null
                                         && (mode(share) == ShareRevisionMode.latest
                                                 || Objects.equals(
                                                         share.getRevisionId(), revisionId))
@@ -418,6 +431,11 @@ public class PrototypeShareService
                 .onErrorMap(
                         PrototypeHubException.class,
                         error -> error.getStatus() == 404 ? unavailable() : error);
+    }
+
+    public Mono<PrototypeRevisionEntity> requireRevisionDownloadAccess(
+            String token, String key, String revisionId) {
+        return requireRevisionAccess(token, key, revisionId, true);
     }
 
     public Mono<PublicShareResponse> getPublicInfo(String token, String password) {
@@ -503,7 +521,11 @@ public class PrototypeShareService
                                                     share,
                                                     revision.getId(),
                                                     System.currentTimeMillis())
-                                            : null);
+                                            : null,
+                                    com.gaiys.proto.prototypehub.service.content
+                                            .PrototypeContentCatalog.canonical(
+                                            project.getProjectType()),
+                                    grant && Boolean.TRUE.equals(share.getAllowDownload()));
                         });
     }
 

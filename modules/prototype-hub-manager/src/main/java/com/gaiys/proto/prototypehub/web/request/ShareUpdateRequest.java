@@ -18,4 +18,24 @@ public record ShareUpdateRequest(
                 String revisionId,
         @NotNull @Schema(description = "保留、替换或移除密码") SharePasswordAction passwordAction,
         @Size(max = 128) @Schema(description = "仅 replace 时提供的新密码，非空白且最多72个UTF-8字节")
-                String password) {}
+                String password,
+        Boolean allowDownload) {
+    public ShareUpdateRequest(
+            Long expectedVersion,
+            String description,
+            Long expiresAt,
+            ShareRevisionMode revisionMode,
+            String revisionId,
+            SharePasswordAction passwordAction,
+            String password) {
+        this(
+                expectedVersion,
+                description,
+                expiresAt,
+                revisionMode,
+                revisionId,
+                passwordAction,
+                password,
+                null);
+    }
+}

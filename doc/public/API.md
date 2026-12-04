@@ -896,3 +896,9 @@ expectedVersion是0–9007199254740991的精确JSON整数，multipart使用等�
 基础模块提供进程内 `PrototypeUploadService.createFromSnapshot` / `replaceFromSnapshot`，供已授权可选模块复制固定原型包；没有新增公开HTTP路由。调用方拥有其菜单/权益策略，服务继续核当前项目/版本范围和创建容量。复制只接受服务端固定版本/修订及预期manifest摘要，不接受任意文件路径、共享rid或共享存储。原manifest/entry和文件字节保持，产生目标自有新rid及独占目录，不复制批注、人工资料或批准。
 
 物化沿原上传的FileWork、候选usingWhen、短事务/回执、创建计额、替换CAS及取消/未知事务清理。beforePersist可在短事务内取得前置权限锁并重验业务意图，afterPersist与目标版本/修订/成功回执同事务提交；回调不能执行文件/网络I/O或包外层长事务。已有ZIP上传及替换接口语义不变；物化不重新解压/注入HTML/选择入口，也不伪造上传原ZIP来源声明。
+
+### Optional project content providers
+
+Projects expose immutable `projectType` (`prototype` by default for old data/clients). The authenticated project query endpoint `GET /prototype-hub/projects/_types` reports installed provider availability; creating an unavailable type is rejected explicitly. Existing multipart version endpoints delegate non-prototype content to an installed `PrototypeContentProvider` after project authorization, keeping the same capacity, receipt and immutable-revision lifecycle. Providers run bounded file work outside database locks.
+
+Share create/update responses additionally expose `allowDownload`; missing historical values deny optional public exports. Metadata updates that omit the field retain its existing value. `PublicShareResponse.projectType` allows a separately installed frontend viewer to route after the normal password grant; optional export endpoints must validate `requireRevisionDownloadAccess` on every request. This flag does not grant guests access to existing internal asset endpoints.

@@ -25,6 +25,10 @@ public class PrototypeProjectEntity extends GenericEntity<String> {
     @Schema(description = "软删除时间（Unix 毫秒），为空表示活动项目；30天后永久清理")
     private Long deletedTime;
 
+    @Column(name = "project_type", length = 32)
+    @Schema(description = "Immutable content type; legacy null means prototype")
+    private String projectType;
+
     @Column(name = "name", length = 255, nullable = false)
     @Schema(description = "原型项目名称")
     private String name;

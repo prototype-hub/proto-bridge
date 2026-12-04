@@ -440,3 +440,7 @@ EasyORM仅增补元数据表`p_usability_study`与`p_usability_response`及索�
 
 
 固定快照物化继续使用现p_version/p_revision及创建回执，不新增基础表或共享存储引用。新逻辑版本仍计一个名额，已有逻辑版本增加新rid不再计版本；每个新rid保持独占storage_path、完整原manifest和entry，同project/version/rid的读取/预览/分享约束不变。复制前逐文件检查规范路径、非符号链接、大小/SHA及预算，源文件缺失或失配时不发布候选；确认回滚可清候选，事务结果未知保留。没有原型来源声明时允许物化目录不含original.zip，不能把site重新打包后称作原上传ZIP。可选模块的商业元数据仍只存其独立模块，不能放入基础数据图。
+
+### Optional project content metadata
+
+`p_project.project_type` is immutable after creation; null from existing databases reads as `prototype`. Prototype creation receipts retain their existing three-field fingerprint for both omitted and explicit prototype; new content types add a canonical type discriminator. `p_revision.content_metadata_json` optionally persists a bounded, immutable content directory/page/frame index; it is excluded from generic JSON entity responses. Large payloads and private originals remain under the revision's existing owned filesystem root. Snapshot materialization preserves this metadata and its private original artifact, so retention and backup use the existing project/version/revision lifecycle. `p_share.allow_download` is an explicit optional-public-export flag; legacy null denies, and configuration changes continue to rotate the share key.

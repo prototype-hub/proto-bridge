@@ -6,6 +6,7 @@ import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectOrganizationService;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectService;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
 import com.gaiys.proto.prototypehub.service.query.PrototypeScopeQuery;
 import com.gaiys.proto.prototypehub.web.request.ProjectListQueryRequest;
 import com.gaiys.proto.prototypehub.web.request.ProjectOrganizationRequests;
@@ -17,6 +18,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import org.hswebframework.web.api.crud.entity.PagerResult;
 import org.hswebframework.web.authorization.Authentication;
@@ -54,6 +56,12 @@ public class PrototypeProjectController {
     private final PrototypeProjectAccessService access;
     private final PrototypeProjectOrganizationService organization;
     private final PrototypeScopeQuery scope;
+
+    @GetMapping("/_types")
+    @QueryAction
+    public Mono<List<PrototypeContentCatalog.Type>> types() {
+        return Mono.fromSupplier(projects::projectTypes);
+    }
 
     @GetMapping
     @QueryAction

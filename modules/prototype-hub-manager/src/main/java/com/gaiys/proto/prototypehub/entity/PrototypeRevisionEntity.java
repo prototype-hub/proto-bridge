@@ -58,6 +58,12 @@ public class PrototypeRevisionEntity extends GenericEntity<String> {
     @Schema(description = "规范化清单 UTF-8 字节的 SHA-256")
     private String manifestSha256;
 
+    @JsonIgnore
+    @Column(name = "content_metadata_json")
+    @ColumnType(jdbcType = JDBCType.LONGVARCHAR, javaType = String.class)
+    @Schema(description = "Optional immutable content directory and frame index; no scene payload")
+    private String contentMetadataJson;
+
     @Column(name = "file_count", nullable = false)
     @Schema(description = "清单中的普通文件数量")
     private Integer fileCount;

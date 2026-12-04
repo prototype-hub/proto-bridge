@@ -319,3 +319,7 @@ MP4检查只证明支持范围内的容器/元数据合法，不证明完整解�
 
 
 固定快照物化新增的独占目录仍在既有`projects/*/versions/*/site`及完整p_revision清单内，沿format7导出/audit-storage核scope、大小和hash；无需因元数据功能另升存储格式。备份必须包含完整数据库和全部保留修订目录，不能仅备current投影。可选商业模块若新增元数据，另运行其私有联合恢复图校验；基础format7不声明检查未知商业表。物化复制不继承用户附件/评审/批准，也不要求不存在的original.zip；已有prototype来源声明所引用ZIP仍必须完整备份。还原失败或审计不完整时不运行离线删除修复。
+
+### Optional content modules
+
+The base application builds and runs without optional content modules. Clone/install a provider only when needed and follow that module's runtime/font/limit instructions. The opt-in `design` Maven profile wires an independently cloned `prototype-design-manager` into bootstrap; it is not part of the public source export. Runtime processors must keep original uploads outside their public `site`, verify output paths and resource limits, and never inherit platform credentials. The base private source slot remains `original.zip` regardless of the imported content format; backup the entire owned version directory together with the database, including optional revision metadata. Do not expose storage roots or export-job directories as public static directories.

@@ -9,6 +9,7 @@ import com.gaiys.proto.prototypehub.storage.paths.SafePaths;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.util.HashSet;
@@ -78,6 +79,13 @@ public class FixedSnapshotFiles {
         }
         if (!seen.contains(manifest.entryFile()) || total != source.getTotalBytes())
             throw invalid();
+        // Optional content exporters may need the immutable source outside the public site.
+        Path original = SafePaths.within(from.getParent(), "original.zip");
+        if (Files.exists(original, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isRegularFile(original, LinkOption.NOFOLLOW_LINKS)
+                    || Files.size(original) > properties.getMaxUploadSizeBytes()) throw invalid();
+            Files.copy(original, target.zip());
+        }
         return new PrototypeManifestBuilder.Built(json, hash, manifest.files().size(), total);
     }
 

@@ -2,14 +2,18 @@ package com.gaiys.proto.prototypehub.service;
 
 import com.gaiys.proto.prototypehub.entity.PrototypeProjectEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import com.gaiys.proto.prototypehub.service.license.PrototypeEntitlementProvider;
 import com.gaiys.proto.prototypehub.web.request.ProjectRequest;
 import com.gaiys.proto.prototypehub.web.response.CapacityUsage;
 import com.gaiys.proto.prototypehub.web.response.ProjectUsageResponse;
+import java.util.List;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import org.hswebframework.ezorm.rdb.mapping.ReactiveQuery;
 import org.hswebframework.web.crud.service.GenericReactiveCrudService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Mono;
@@ -28,6 +32,17 @@ public class PrototypeProjectService
     private final TransactionalOperator transactions;
     private final PrototypeProjectAccessService access;
     private final PrototypeEntitlementProvider entitlements;
+
+    private final PrototypeContentCatalog content = new PrototypeContentCatalog();
+
+    @Autowired(required = false)
+    void contentProviders(List<PrototypeContentProvider> providers) {
+        content.register(providers);
+    }
+
+    public List<PrototypeContentCatalog.Type> projectTypes() {
+        return content.types();
+    }
 
     /** 业务读取排除软删；原始仓储仍供授权谱系维护与文件引用检查使用。 */
     public ReactiveQuery<PrototypeProjectEntity> activeQuery() {
@@ -51,15 +66,9 @@ public class PrototypeProjectService
     public Mono<PrototypeProjectEntity> create(ProjectRequest input, String actor, String key) {
         return Mono.defer(
                 () -> {
-                    var request =
-                            receipts.request(
-                                    actor,
-                                    "create-project",
-                                    "",
-                                    key,
-                                    input.name().trim(),
-                                    input.description(),
-                                    input.cover());
+                    String projectType = PrototypeContentCatalog.canonical(input.projectType());
+                    content.require(projectType);
+                    var request = creationRequest(input, actor, key);
                     return access.lockActiveUsers(actor)
                             .then(installations.lock())
                             .then(
@@ -80,6 +89,20 @@ public class PrototypeProjectService
                                     Mono.defer(() -> createWithinCapacity(input, actor, request)))
                             .as(transactions::transactional);
                 });
+    }
+
+    PrototypeCreationReceiptService.Request creationRequest(
+            ProjectRequest input, String actor, String key) {
+        String type = PrototypeContentCatalog.canonical(input.projectType());
+        // Published prototype receipts have exactly three fields; explicit/omitted prototype
+        // must retain those same bytes. New content types add their discriminator once.
+        String[] fields =
+                "prototype".equals(type)
+                        ? new String[] {input.name().trim(), input.description(), input.cover()}
+                        : new String[] {
+                            input.name().trim(), input.description(), input.cover(), type
+                        };
+        return receipts.request(actor, "create-project", "", key, fields);
     }
 
     /** 项目根保留到自动清理完数据及文件；软删、待清理和清理失败均继续占额。 */
@@ -112,6 +135,8 @@ public class PrototypeProjectService
                                 () -> {
                                     PrototypeProjectEntity project = new PrototypeProjectEntity();
                                     project.setId(UUID.randomUUID().toString().replace("-", ""));
+                                    project.setProjectType(
+                                            PrototypeContentCatalog.canonical(input.projectType()));
                                     project.setCreatorId(actor);
                                     project.setOwnerId(actor);
                                     project.setAccessEpoch(UUID.randomUUID().toString());
@@ -153,6 +178,12 @@ public class PrototypeProjectService
                 .map(PrototypeProjectAccessService.Grant::project)
                 .flatMap(
                         project -> {
+                            if (input.projectType() != null
+                                    && !PrototypeContentCatalog.canonical(input.projectType())
+                                            .equals(
+                                                    PrototypeContentCatalog.canonical(
+                                                            project.getProjectType())))
+                                throw PrototypeContentCatalog.invalid();
                             apply(project, input, actor);
                             return updateById(id, project).thenReturn(project);
                         })

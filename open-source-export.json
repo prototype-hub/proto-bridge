@@ -39,7 +39,8 @@
   ],
   "exclude": [
     "**/.DS_Store",
-    "**/__pycache__/**"
+    "**/__pycache__/**",
+    "modules/prototype-design-manager/**"
   ],
   "sourceExtensions": [
     ".java",
