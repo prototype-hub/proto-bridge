@@ -78,6 +78,7 @@ ES_ENABLED: 'false'
 ADMIN_USERNAME: 'admin'
 ADMIN_USER_PASSWORD: '<自行设置的 12–128 字符密码>'
 PROTOTYPE_HUB_STORAGE_ROOT: './data/protohub'
+PROTOTYPEHUB_REVIEW_TRUSTEDORIGIN: 'http://127.0.0.1:5173'
 ```
 
 `config/application-local.yml` 是实际配置，不提交版本控制。上传临时目录必须存在且可写；上面的 `mkdir` 同时准备了运行数据目录。
@@ -101,6 +102,8 @@ curl --fail http://127.0.0.1:8080/actuator/health/readiness
 ### 4. 连接前端并登录
 
 获取配套前端仓库，在其根目录安装依赖，创建 `.env.local`，将 `VITE_API_PROXY_TARGET` 设为 `http://127.0.0.1:8080`，再运行 `pnpm dev`。完整命令见[前端开发](#前端开发)。
+
+`PROTOTYPEHUB_REVIEW_TRUSTEDORIGIN` 指浏览器访问的前端 Origin，更换域名或端口时须同步修改；Vite 的 `changeOrigin` 改写代理 Host 不能替代该配置，详见[运行手册](doc/public/OPERATIONS.md)。
 
 浏览器访问 `http://127.0.0.1:5173`，使用刚设置的管理员账号登录。创建项目、上传 HTML ZIP，再从版本列表预览或创建分享。登录加密由前后端协商处理，开启 RSA 时不要使用明文 `curl` 登录请求代替实际登录流程。
 

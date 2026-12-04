@@ -695,6 +695,11 @@ class PrototypeHubShareLifecycleIntegrationTest {
                 .fetch()
                 .rowsUpdated()
                 .block(TIMEOUT);
+        database.sql(
+                        "alter table share_legacy_ops.p_project drop column group_name, drop column archived_time, drop column organization_version")
+                .fetch()
+                .rowsUpdated()
+                .block(TIMEOUT);
         assertTrue(
                 psql("preflight-db.sql", "share_legacy_ops")
                         .contains("shares_pending_revision_binding\n1\n"));

@@ -76,6 +76,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpMethod;
@@ -753,14 +754,73 @@ class PrototypeHubCapacityIntegrationTest {
         expectCode(
                 upload(project, "release", zip, "partial-restore-key"),
                 "PROTOTYPE_HUB_IDEMPOTENCY_CONFLICT");
-        StepVerifier.create(upload(project, "release", zip, "fresh-key"))
-                .expectErrorSatisfies(
-                        error -> {
-                            var failure = assertInstanceOf(PrototypeHubException.class, error);
-                            assertEquals(404, failure.getStatus());
-                            assertEquals("PROTOTYPE_HUB_PROJECT_NOT_FOUND", failure.getCode());
-                        })
-                .verify(TIMEOUT);
+        for (var denied :
+                List.of(
+                        upload(project, "release", zip, "fresh-key"),
+                        asAdmin(
+                                uploads.upload(
+                                        project,
+                                        "release",
+                                        null,
+                                        file(zip),
+                                        otherActor,
+                                        "partial-restore-key"))))
+            StepVerifier.create(denied)
+                    .expectErrorSatisfies(
+                            error -> {
+                                var failure = assertInstanceOf(PrototypeHubException.class, error);
+                                assertEquals(404, failure.getStatus());
+                                assertEquals("PROTOTYPE_HUB_PROJECT_NOT_FOUND", failure.getCode());
+                            })
+                    .verify(TIMEOUT);
+        client.get()
+                .uri("/prototype-hub/versions/" + original.getId())
+                .header("X-Access-Token", admin)
+                .exchange()
+                .expectStatus()
+                .isNotFound();
+        var body = new MultipartBodyBuilder();
+        body.part("versionName", "release");
+        body.part("file", new ByteArrayResource(zip)).filename("prototype.zip");
+        client.post()
+                .uri("/prototype-hub/projects/" + project + "/versions")
+                .header("Idempotency-Key", "partial-restore-key")
+                .body(BodyInserters.fromMultipartData(body.build()))
+                .exchange()
+                .expectStatus()
+                .isUnauthorized();
+        client.post()
+                .uri("/role/MEMBER/users/_bind")
+                .header("X-Access-Token", admin)
+                .bodyValue(List.of(otherActor))
+                .exchange()
+                .expectStatus()
+                .isOk();
+        String readOnlyToken =
+                response(
+                                client.post()
+                                        .uri("/authorize/login")
+                                        .bodyValue(
+                                                Map.of(
+                                                        "username",
+                                                        users.findById(otherActor)
+                                                                .block(TIMEOUT)
+                                                                .getUsername(),
+                                                        "password",
+                                                        PASSWORD))
+                                        .exchange(),
+                                200)
+                        .path("result")
+                        .path("token")
+                        .asText();
+        client.post()
+                .uri("/prototype-hub/projects/" + project + "/versions")
+                .header("X-Access-Token", readOnlyToken)
+                .header("Idempotency-Key", "partial-restore-key")
+                .body(BodyInserters.fromMultipartData(body.build()))
+                .exchange()
+                .expectStatus()
+                .isForbidden();
         assertEquals(before, retainedRows.block(TIMEOUT));
         assertEquals(1, count("p_project"));
         assertEquals(1, count("p_version"));
@@ -1354,6 +1414,7 @@ class PrototypeHubCapacityIntegrationTest {
     @TestConfiguration(proxyBeanMethods = false)
     static class CapacityConfiguration {
         @Bean
+        @Primary
         TestCapacityPolicy testCapacityPolicy() {
             return new TestCapacityPolicy();
         }

@@ -4,6 +4,42 @@
   window.__protoBridgeInspector = true;
   // 沙箱文档使用不透明来源；只向父级传递检查结果，平台来源由实际加载的脚本地址确定。
   const platformOrigin = new URL(document.currentScript.src).origin;
+  // Report only the resource suffix, never the runtime capability prefix or URL parameters.
+  addEventListener("message", (event) => {
+    const command = event.data;
+    if (
+      parent !== top ||
+      event.source !== parent ||
+      event.origin !== platformOrigin ||
+      !command ||
+      typeof command !== "object" ||
+      Array.isArray(command) ||
+      Object.keys(command).length !== 3 ||
+      command.type !== "PROTOTYPE_PAGE_LOCATION_COMMAND" ||
+      typeof command.channel !== "string" ||
+      !/^[A-Za-z0-9_-]{16,128}$/.test(command.channel) ||
+      !Number.isInteger(command.prefixLength)
+    )
+      return;
+    const root = location.pathname.match(
+      /\/(?:prototype-hub|protohub)\/(?:runtime\/[^/]+\/[^/]+\/|public\/shares\/[^/]+\/[^/]+\/(?:revisions\/[^/]+\/)?runtime\/)/,
+    );
+    if (
+      !root ||
+      command.prefixLength !== root.index + root[0].length ||
+      command.prefixLength >= location.pathname.length ||
+      location.pathname.length - command.prefixLength > 4096
+    )
+      return;
+    parent.postMessage(
+      {
+        type: "PROTOTYPE_PAGE_LOCATION_EVENT",
+        channel: command.channel,
+        resourcePath: location.pathname.slice(command.prefixLength),
+      },
+      platformOrigin,
+    );
+  });
   let enabled = false;
   let selected;
   const marker = document.createElement("div");
