@@ -42,6 +42,17 @@ public class PrototypeAssetController {
         return assets.list(versionId, revisionId, input);
     }
 
+    /** JSON 分组查询伴随接口；GET 的已发布字面搜索入口保持兼容。 */
+    @PostMapping("/_query")
+    @QueryAction
+    @Operation(summary = "分组查询固定修订原始资产")
+    public Mono<AssetPageResponse> query(
+            @PathVariable String versionId,
+            @PathVariable String revisionId,
+            @Valid @RequestBody AssetQueryRequest input) {
+        return assets.list(versionId, revisionId, input);
+    }
+
     @PostMapping("/_file")
     @QueryAction
     @Operation(summary = "下载清单中的一个原始资产附件")

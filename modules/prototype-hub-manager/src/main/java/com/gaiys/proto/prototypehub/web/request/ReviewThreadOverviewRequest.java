@@ -6,14 +6,19 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 
 /** 固定修订跨页面总览；不改变逐页请求必须提供稳定页面标识的契约。 */
 @Getter
 @Setter
 @Schema(description = "固定修订全部页面反馈有界分页")
 public class ReviewThreadOverviewRequest {
+    /** 完整用户分组；固定权限与上下文由服务端持有。 */
+    private List<Term> terms;
+
     @NotBlank
     @Size(max = 128)
     @Schema(description = "固定修订标识")

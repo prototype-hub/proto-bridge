@@ -9,8 +9,10 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 
 /** 路径拥有资料范围；请求仅接收人工来源和并发/重试前置条件。 */
 public final class RevisionMaterialRequests {
@@ -87,6 +89,9 @@ public final class RevisionMaterialRequests {
     @Setter
     @Schema(description = "固定修订资料数据库分页")
     public static class Query {
+        /** 完整用户分组；固定权限与上下文由服务端持有。 */
+        private List<Term> terms;
+
         @Min(0)
         @Max(10000)
         @JsonDeserialize(using = ViewportCheckRequests.IntegerValue.class)

@@ -1,0 +1,1342 @@
+{
+  "contract": "UX07-query-AST-r1-candidate",
+  "status": "BE-and-CE-aligned-proposal-awaiting-root-freeze",
+  "scope": "Already-authorized complete generic projection; mandatory ownership/revision constraints are outside this AST",
+  "fields": {
+    "name": {
+      "type": "text",
+      "operators": [
+        "like",
+        "nlike",
+        "eq",
+        "not",
+        "in",
+        "nin",
+        "isnull",
+        "notnull"
+      ]
+    },
+    "kind": {
+      "type": "select",
+      "values": [
+        "STATIC",
+        "MANUAL"
+      ],
+      "operators": [
+        "eq",
+        "not",
+        "in",
+        "nin",
+        "isnull",
+        "notnull"
+      ]
+    },
+    "state": {
+      "type": "select",
+      "values": [
+        "open",
+        "resolved"
+      ],
+      "operators": [
+        "eq",
+        "not",
+        "in",
+        "nin",
+        "isnull",
+        "notnull"
+      ]
+    },
+    "note": {
+      "type": "text",
+      "operators": [
+        "like",
+        "nlike",
+        "eq",
+        "not",
+        "in",
+        "nin",
+        "isnull",
+        "notnull"
+      ]
+    }
+  },
+  "rows": [
+    {
+      "id": "a",
+      "name": "alpha",
+      "kind": "STATIC",
+      "state": "open",
+      "note": null
+    },
+    {
+      "id": "b",
+      "name": "beta",
+      "kind": "MANUAL",
+      "state": "resolved",
+      "note": ""
+    },
+    {
+      "id": "c",
+      "name": "alphanumeric",
+      "kind": "STATIC",
+      "state": "resolved",
+      "note": "none"
+    },
+    {
+      "id": "d",
+      "name": "gamma",
+      "kind": "MANUAL",
+      "state": "open",
+      "note": "alpha"
+    },
+    {
+      "id": "e",
+      "name": "alpha_beta",
+      "kind": "MANUAL",
+      "state": "open"
+    }
+  ],
+  "cases": [
+    {
+      "id": "eq",
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "c"
+      ]
+    },
+    {
+      "id": "like-basic",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "like",
+            "value": "%alpha%"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "c",
+        "e"
+      ]
+    },
+    {
+      "id": "and-two",
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC"
+          },
+          {
+            "column": "state",
+            "termType": "eq",
+            "value": "open",
+            "type": "and"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a"
+      ]
+    },
+    {
+      "id": "or-two",
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC"
+          },
+          {
+            "column": "state",
+            "termType": "eq",
+            "value": "open",
+            "type": "or"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "c",
+        "d",
+        "e"
+      ]
+    },
+    {
+      "id": "nested-or-then-and",
+      "query": {
+        "terms": [
+          {
+            "terms": [
+              {
+                "column": "kind",
+                "termType": "eq",
+                "value": "STATIC"
+              },
+              {
+                "column": "name",
+                "termType": "eq",
+                "value": "beta",
+                "type": "or"
+              }
+            ]
+          },
+          {
+            "column": "state",
+            "termType": "eq",
+            "value": "open",
+            "type": "and"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a"
+      ]
+    },
+    {
+      "id": "and-nested-or",
+      "query": {
+        "terms": [
+          {
+            "column": "state",
+            "termType": "eq",
+            "value": "open"
+          },
+          {
+            "type": "and",
+            "terms": [
+              {
+                "column": "kind",
+                "termType": "eq",
+                "value": "STATIC"
+              },
+              {
+                "column": "name",
+                "termType": "eq",
+                "value": "gamma",
+                "type": "or"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "d"
+      ]
+    },
+    {
+      "id": "three-level",
+      "query": {
+        "terms": [
+          {
+            "terms": [
+              {
+                "terms": [
+                  {
+                    "column": "kind",
+                    "termType": "eq",
+                    "value": "MANUAL"
+                  },
+                  {
+                    "column": "state",
+                    "termType": "eq",
+                    "value": "open",
+                    "type": "and"
+                  }
+                ]
+              },
+              {
+                "column": "name",
+                "termType": "eq",
+                "value": "alpha",
+                "type": "or"
+              }
+            ]
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "d",
+        "e"
+      ]
+    },
+    {
+      "id": "mixed-and-precedence",
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC"
+          },
+          {
+            "column": "name",
+            "termType": "eq",
+            "value": "beta",
+            "type": "or"
+          },
+          {
+            "column": "state",
+            "termType": "eq",
+            "value": "open",
+            "type": "and"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "c"
+      ]
+    },
+    {
+      "id": "first-or-ignored",
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "state",
+            "termType": "eq",
+            "value": "open",
+            "type": "and"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a"
+      ]
+    },
+    {
+      "id": "empty-root",
+      "query": {
+        "terms": []
+      },
+      "expectedIds": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ]
+    },
+    {
+      "id": "null-root",
+      "query": {
+        "terms": null
+      },
+      "expectedIds": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ]
+    },
+    {
+      "id": "omitted-root",
+      "query": {},
+      "expectedIds": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ]
+    },
+    {
+      "id": "empty-or-group-pruned",
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC"
+          },
+          {
+            "type": "or",
+            "terms": []
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "c"
+      ]
+    },
+    {
+      "id": "only-empty-groups",
+      "query": {
+        "terms": [
+          {
+            "terms": []
+          },
+          {
+            "type": "or",
+            "terms": [
+              {
+                "terms": []
+              }
+            ]
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e"
+      ]
+    },
+    {
+      "id": "like-raw-exact",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "like",
+            "value": "alpha"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a"
+      ]
+    },
+    {
+      "id": "like-case-sensitive",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "like",
+            "value": "%ALPHA%"
+          }
+        ]
+      },
+      "expectedIds": []
+    },
+    {
+      "id": "like-underscore-wildcard",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "like",
+            "value": "alpha_%"
+          }
+        ]
+      },
+      "expectedIds": [
+        "c",
+        "e"
+      ]
+    },
+    {
+      "id": "like-underscore-escaped",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "like",
+            "value": "%alpha\\_%"
+          }
+        ]
+      },
+      "expectedIds": [
+        "e"
+      ]
+    },
+    {
+      "id": "isnull-includes-local-missing",
+      "query": {
+        "terms": [
+          {
+            "column": "note",
+            "termType": "isnull"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "e"
+      ]
+    },
+    {
+      "id": "notnull-includes-empty",
+      "query": {
+        "terms": [
+          {
+            "column": "note",
+            "termType": "notnull"
+          }
+        ]
+      },
+      "expectedIds": [
+        "b",
+        "c",
+        "d"
+      ]
+    },
+    {
+      "id": "negative-comparison-does-not-match-null",
+      "query": {
+        "terms": [
+          {
+            "column": "note",
+            "termType": "not",
+            "value": "alpha"
+          }
+        ]
+      },
+      "expectedIds": [
+        "b",
+        "c"
+      ]
+    },
+    {
+      "id": "nlike-does-not-match-null",
+      "query": {
+        "terms": [
+          {
+            "column": "note",
+            "termType": "nlike",
+            "value": "%a%"
+          }
+        ]
+      },
+      "expectedIds": [
+        "b",
+        "c"
+      ]
+    },
+    {
+      "id": "eq-empty-string",
+      "query": {
+        "terms": [
+          {
+            "column": "note",
+            "termType": "eq",
+            "value": ""
+          }
+        ]
+      },
+      "expectedIds": [
+        "b"
+      ]
+    },
+    {
+      "id": "not-empty-string-null-excluded",
+      "query": {
+        "terms": [
+          {
+            "column": "note",
+            "termType": "not",
+            "value": ""
+          }
+        ]
+      },
+      "expectedIds": [
+        "c",
+        "d"
+      ]
+    },
+    {
+      "id": "in-scalars",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "in",
+            "value": [
+              "alpha",
+              "gamma"
+            ]
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "d"
+      ]
+    },
+    {
+      "id": "nin-scalars",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "nin",
+            "value": [
+              "alpha",
+              "gamma"
+            ]
+          }
+        ]
+      },
+      "expectedIds": [
+        "b",
+        "c",
+        "e"
+      ]
+    },
+    {
+      "id": "in-empty-string-and-value",
+      "query": {
+        "terms": [
+          {
+            "column": "note",
+            "termType": "in",
+            "value": [
+              "",
+              "alpha"
+            ]
+          }
+        ]
+      },
+      "expectedIds": [
+        "b",
+        "d"
+      ]
+    },
+    {
+      "id": "nin-null-excluded",
+      "query": {
+        "terms": [
+          {
+            "column": "note",
+            "termType": "nin",
+            "value": [
+              "alpha"
+            ]
+          }
+        ]
+      },
+      "expectedIds": [
+        "b",
+        "c"
+      ]
+    },
+    {
+      "id": "enum-not",
+      "query": {
+        "terms": [
+          {
+            "column": "state",
+            "termType": "not",
+            "value": "resolved"
+          }
+        ]
+      },
+      "expectedIds": [
+        "a",
+        "d",
+        "e"
+      ]
+    },
+    {
+      "id": "authorized-scope-cannot-be-or-broadened",
+      "authorizedIds": [
+        "b",
+        "d",
+        "e"
+      ],
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC"
+          },
+          {
+            "column": "state",
+            "termType": "eq",
+            "value": "open",
+            "type": "or"
+          }
+        ]
+      },
+      "expectedIds": [
+        "d",
+        "e"
+      ]
+    }
+  ],
+  "pendingSemanticCases": [],
+  "semantics": {
+    "input": "normalized transport Query.terms; existing draft normalization wraps like/nlike values in outer percent wildcards",
+    "boolean": "AND binds tighter than OR within siblings; nested terms are parentheses; first sibling connector ignored; omitted connector defaults and",
+    "empty": "omitted/null/[] terms means no row filter; empty nested groups are pruned, never TRUE; required outer authorization/scope still ANDed",
+    "like": "case-sensitive SQL LIKE percent=any run underscore=one character backslash=escape; nullable row operands do not match positive or negative comparison",
+    "null": "query null is only valid for isnull/notnull; field missing in local projection treated as null",
+    "invalid": "reject nonempty invalid leaf/column/operator/type rather than silently broaden",
+    "limits": {
+      "maxDepth": 8,
+      "maxNodes": 128,
+      "maxLeaves": 64,
+      "arrayMin": 1,
+      "arrayMax": 64
+    },
+    "authority": "BE read-only EZORM4.2.2 probe orm-probe/result.txt; no product implementation yet",
+    "emptyString": "Direct wire eq/not empty string compares SQL empty string; draft normalizer still prunes blank input"
+  },
+  "invalidCases": [
+    {
+      "id": "unknown-column",
+      "query": {
+        "terms": [
+          {
+            "column": "secret",
+            "termType": "eq",
+            "value": "x"
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "unknown-operator",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "raw-sql",
+            "value": "x"
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "null-value-requires-null-operator",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "eq",
+            "value": null
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "invalid-enum",
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "INVALID"
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "invalid-value-type",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "eq",
+            "value": {
+              "x": 1
+            }
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "in-empty-array",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "in",
+            "value": []
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "in-array-mixed-types",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "in",
+            "value": [
+              "alpha",
+              1
+            ]
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "in-array-null",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "in",
+            "value": [
+              "alpha",
+              null
+            ]
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "in-array-over64",
+      "query": {
+        "terms": [
+          {
+            "column": "name",
+            "termType": "in",
+            "value": [
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha",
+              "alpha"
+            ]
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "leaf-count-over64",
+      "query": {
+        "terms": [
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          },
+          {
+            "column": "kind",
+            "termType": "eq",
+            "value": "STATIC",
+            "type": "or"
+          }
+        ]
+      },
+      "expectedStatus": 400
+    },
+    {
+      "id": "nesting-over8",
+      "query": {
+        "terms": [
+          {
+            "terms": [
+              {
+                "terms": [
+                  {
+                    "terms": [
+                      {
+                        "terms": [
+                          {
+                            "terms": [
+                              {
+                                "terms": [
+                                  {
+                                    "terms": [
+                                      {
+                                        "terms": [
+                                          {
+                                            "terms": [
+                                              {
+                                                "column": "kind",
+                                                "termType": "eq",
+                                                "value": "STATIC"
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expectedStatus": 400
+    }
+  ]
+}

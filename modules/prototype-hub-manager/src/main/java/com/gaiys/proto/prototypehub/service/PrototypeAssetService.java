@@ -1,6 +1,7 @@
 package com.gaiys.proto.prototypehub.service;
 
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.storage.assets.PrototypeAssetFiles;
 import com.gaiys.proto.prototypehub.storage.assets.PrototypeAssetFiles.Format;
 import com.gaiys.proto.prototypehub.storage.assets.PrototypeAssetFiles.Snapshot;
@@ -47,9 +48,14 @@ public class PrototypeAssetService {
 
     private AssetPageResponse page(Snapshot snapshot, AssetQueryRequest query) {
         String search = query.getSearch() == null ? "" : query.getSearch().toLowerCase(Locale.ROOT);
+        var terms =
+                PrototypeQueryTerms.normalize(
+                        query.getTerms(),
+                        java.util.Map.of("search", PrototypeQueryTerms.text("path", 256)));
         var filtered =
                 snapshot.assets().stream()
                         .filter(file -> file.path().toLowerCase(Locale.ROOT).contains(search))
+                        .filter(file -> PrototypeQueryTerms.matches(terms, column -> file.path()))
                         .toList();
         long offset = (long) query.getPageIndex() * query.getPageSize();
         var data = filtered.stream().skip(offset).limit(query.getPageSize()).toList();

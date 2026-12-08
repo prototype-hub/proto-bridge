@@ -96,6 +96,10 @@ public final class PageTraceResponse {
         }
     }
 
+    /** 保留分页字段并附完整授权入口ID集合，避免将当前页误作整个修订的入口列表。 */
+    public record Entries(
+            List<Entry> data, int total, int pageIndex, int pageSize, List<String> entryPageIds) {}
+
     public record Entry(String pageId, long configVersion, long updatedAt) {
         public static Entry of(PrototypePageTraceContextEntity r) {
             return new Entry(r.getPageId(), r.getConfigVersion(), r.getUpdatedAt());

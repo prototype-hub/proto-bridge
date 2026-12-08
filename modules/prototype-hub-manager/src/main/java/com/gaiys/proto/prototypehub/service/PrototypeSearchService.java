@@ -10,12 +10,15 @@ import com.gaiys.proto.prototypehub.entity.PrototypeReviewThreadEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeRevisionEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeRevisionMaterialEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
+import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Actor;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.service.query.PrototypeScopeQuery;
 import com.gaiys.proto.prototypehub.web.request.PrototypeSearchRequest;
 import com.gaiys.proto.prototypehub.web.request.PrototypeSearchRequest.Type;
 import com.gaiys.proto.prototypehub.web.response.PrototypeSearchResponse;
 import java.util.List;
+import java.util.Map;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -35,6 +38,11 @@ public class PrototypeSearchService {
     private final QueryHelper queries;
 
     public Mono<PagerResult<PrototypeSearchResponse>> query(PrototypeSearchRequest input) {
+        var terms = PrototypeQueryTerms.normalize(input.getTerms(), fields(input.getType()));
+        if ((input.getKeyword() == null || input.getKeyword().isBlank()) && terms.isEmpty())
+            return Mono.error(
+                    PrototypeHubException.badRequest(
+                            "error.prototype-hub.query_invalid", "PROTOTYPE_HUB_QUERY_INVALID"));
         return access.current()
                 .flatMap(current -> access.actor(current.userId()))
                 .flatMap(
@@ -48,6 +56,8 @@ public class PrototypeSearchService {
                                         case MATERIAL -> materials(input);
                                         case FEEDBACK -> feedback(input);
                                     };
+                            // 用户完整树外层AND；权限、来源与固定修订仍由原读取边界拥有。
+                            query.where(condition -> PrototypeQueryTerms.append(condition, terms));
                             applyScope(query, actor, input);
                             return query.fetchPaged(
                                     rows ->
@@ -58,11 +68,37 @@ public class PrototypeSearchService {
                                                                             response(
                                                                                     input.getType(),
                                                                                     input
-                                                                                            .getKeyword(),
+                                                                                                            .getKeyword()
+                                                                                                    == null
+                                                                                            ? ""
+                                                                                            : input
+                                                                                                    .getKeyword(),
                                                                                     row))
                                                             .toList()));
                         })
                 .checkpoint("prototype-hub/search/query");
+    }
+
+    private static Map<String, PrototypeQueryTerms.Field> fields(Type type) {
+        return switch (type) {
+            case COPY ->
+                    Map.of(
+                            "text", PrototypeQueryTerms.text("text", 100),
+                            "businessTerm", PrototypeQueryTerms.text("businessTerm", 100),
+                            "note", PrototypeQueryTerms.text("note", 100),
+                            "pagePath", PrototypeQueryTerms.text("pagePath", 100));
+            case MATERIAL ->
+                    Map.of(
+                            "fileName", PrototypeQueryTerms.text("fileName", 100),
+                            "sourceTool", PrototypeQueryTerms.text("sourceTool", 100),
+                            "sourceName", PrototypeQueryTerms.text("sourceName", 100),
+                            "sourceNotes", PrototypeQueryTerms.text("sourceNotes", 100),
+                            "textContent", PrototypeQueryTerms.text("textContent", 100),
+                            "materialType",
+                                    PrototypeQueryTerms.enumeration(
+                                            "materialType", "image", "document", "link"));
+            case FEEDBACK -> Map.of("text", PrototypeQueryTerms.text("text", 100));
+        };
     }
 
     private QueryHelper.SelectColumnMapperSpec<Row> columns() {
@@ -126,30 +162,31 @@ public class PrototypeSearchService {
                                                 .is(
                                                         PrototypeRevisionEntity::getProjectId,
                                                         PrototypeCopyEntryEntity::getProjectId));
-        query.where(
-                condition ->
-                        condition
-                                .nest()
-                                .accept(
-                                        PrototypeCopyEntryEntity::getText,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .or()
-                                .accept(
-                                        PrototypeCopyEntryEntity::getBusinessTerm,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .or()
-                                .accept(
-                                        PrototypeCopyEntryEntity::getNote,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .or()
-                                .accept(
-                                        PrototypeCopySnapshotEntity::getPagePath,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .end());
+        if (input.getKeyword() != null && !input.getKeyword().isEmpty())
+            query.where(
+                    condition ->
+                            condition
+                                    .nest()
+                                    .accept(
+                                            PrototypeCopyEntryEntity::getText,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .or()
+                                    .accept(
+                                            PrototypeCopyEntryEntity::getBusinessTerm,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .or()
+                                    .accept(
+                                            PrototypeCopyEntryEntity::getNote,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .or()
+                                    .accept(
+                                            PrototypeCopySnapshotEntity::getPagePath,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .end());
         query.orderByDesc(PrototypeCopyEntryEntity::getUpdatedAt)
                 .orderByAsc(PrototypeCopyEntryEntity::getId);
         return query;
@@ -194,35 +231,36 @@ public class PrototypeSearchService {
                                                         PrototypeRevisionEntity::getProjectId,
                                                         PrototypeRevisionMaterialEntity
                                                                 ::getProjectId));
-        query.where(
-                condition ->
-                        condition
-                                .nest()
-                                .accept(
-                                        PrototypeRevisionMaterialEntity::getFileName,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .or()
-                                .accept(
-                                        PrototypeRevisionMaterialEntity::getSourceTool,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .or()
-                                .accept(
-                                        PrototypeRevisionMaterialEntity::getSourceName,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .or()
-                                .accept(
-                                        PrototypeRevisionMaterialEntity::getSourceNotes,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .or()
-                                .accept(
-                                        PrototypeRevisionMaterialEntity::getTextContent,
-                                        CONTAINS,
-                                        input.getKeyword())
-                                .end());
+        if (input.getKeyword() != null && !input.getKeyword().isEmpty())
+            query.where(
+                    condition ->
+                            condition
+                                    .nest()
+                                    .accept(
+                                            PrototypeRevisionMaterialEntity::getFileName,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .or()
+                                    .accept(
+                                            PrototypeRevisionMaterialEntity::getSourceTool,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .or()
+                                    .accept(
+                                            PrototypeRevisionMaterialEntity::getSourceName,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .or()
+                                    .accept(
+                                            PrototypeRevisionMaterialEntity::getSourceNotes,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .or()
+                                    .accept(
+                                            PrototypeRevisionMaterialEntity::getTextContent,
+                                            CONTAINS,
+                                            input.getKeyword())
+                                    .end());
         query.orderByDesc(PrototypeRevisionMaterialEntity::getUpdatedAt)
                 .orderByAsc(PrototypeRevisionMaterialEntity::getId);
         return query;
@@ -278,12 +316,13 @@ public class PrototypeSearchService {
                                                         PrototypeRevisionEntity::getProjectId,
                                                         PrototypeReviewMessageEntity
                                                                 ::getProjectId));
-        query.where(
-                condition ->
-                        condition.accept(
-                                PrototypeReviewMessageEntity::getText,
-                                CONTAINS,
-                                input.getKeyword()));
+        if (input.getKeyword() != null && !input.getKeyword().isEmpty())
+            query.where(
+                    condition ->
+                            condition.accept(
+                                    PrototypeReviewMessageEntity::getText,
+                                    CONTAINS,
+                                    input.getKeyword()));
         query.orderByDesc(PrototypeReviewMessageEntity::getCreateTime)
                 .orderByAsc(PrototypeReviewMessageEntity::getId);
         return query;

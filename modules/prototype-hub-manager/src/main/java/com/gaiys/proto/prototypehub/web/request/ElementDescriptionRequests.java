@@ -12,8 +12,10 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 
 /** 人工说明只接收固定修订/页和普通文本，不接收调用者身份、文件路径或访客凭据；PG文本不支持的NUL在HTTP边界拒绝。 */
 public final class ElementDescriptionRequests {
@@ -39,6 +41,9 @@ public final class ElementDescriptionRequests {
     @Setter
     @Schema(description = "按标题字面包含筛选当前页说明")
     public static class Query extends Scope {
+        /** 完整用户分组；固定权限与上下文由服务端持有。 */
+        private List<Term> terms;
+
         @Size(max = 120)
         @Pattern(regexp = "[^\\x00]*")
         private String keyword;

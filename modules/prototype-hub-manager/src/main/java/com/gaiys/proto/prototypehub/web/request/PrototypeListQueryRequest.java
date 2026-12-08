@@ -7,8 +7,10 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 
 /**
  * 项目和版本列表的有界查询输入，由 Web 入口统一校验。
@@ -19,6 +21,9 @@ import lombok.Setter;
 @Setter
 @Schema(description = "原型项目和版本的分页查询条件")
 public class PrototypeListQueryRequest {
+    /** 完整用户分组；固定权限与上下文由服务端持有。 */
+    private List<Term> terms;
+
     /** Keep legacy paging hints compatible, but never silently ignore project-only filters. */
     @JsonAnySetter
     public void unknown(String field, Object value) {
