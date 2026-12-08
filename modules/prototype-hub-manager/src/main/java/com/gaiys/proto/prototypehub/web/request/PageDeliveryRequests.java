@@ -15,8 +15,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 
 /** 内部成员的固定修订交付状态请求；不接收访客凭据、页面路径或调用者身份。 */
 public final class PageDeliveryRequests {
@@ -78,6 +80,9 @@ public final class PageDeliveryRequests {
     @Setter
     @Schema(description = "只查询已设置交付状态的固定修订页面")
     public static class Query extends Page {
+        /** 完整用户分组；固定权限与上下文由服务端持有。 */
+        private List<Term> terms;
+
         @Pattern(regexp = "DRAFT|READY|IN_PROGRESS|DONE")
         @Schema(description = "可选单一人工状态，不传时返回全部已设置页面")
         private String state;

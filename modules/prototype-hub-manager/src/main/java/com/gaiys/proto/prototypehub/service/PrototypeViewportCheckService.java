@@ -5,6 +5,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeViewportCheckEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Request;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.web.info.PrototypePageInfo;
 import com.gaiys.proto.prototypehub.web.request.ViewportCheckRequests;
 import com.gaiys.proto.prototypehub.web.response.ViewportCheckResponse;
@@ -68,6 +69,22 @@ public class PrototypeViewportCheckService {
                                             .getParam();
                             query.doPaging(input.getPageIndex(), input.getPageSize());
                             query.setParallelPager(true);
+                            PrototypeQueryTerms.apply(
+                                    query,
+                                    input.getTerms(),
+                                    java.util.Map.of(
+                                            "category",
+                                            PrototypeQueryTerms.enumeration(
+                                                    "category",
+                                                    "normal",
+                                                    "empty",
+                                                    "loading",
+                                                    "permission",
+                                                    "boundary",
+                                                    "error"),
+                                            "result",
+                                            PrototypeQueryTerms.enumeration(
+                                                    "result", "untested", "passed", "failed")));
                             return QueryHelper.queryPager(
                                     query, checks::createQuery, ViewportCheckResponse::of);
                         })

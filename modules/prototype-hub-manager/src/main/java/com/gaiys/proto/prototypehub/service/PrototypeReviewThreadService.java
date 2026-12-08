@@ -9,6 +9,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeRevisionEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.keys.PrototypeReviewKeys;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.storage.builder.PrototypeManifestBuilder;
 import com.gaiys.proto.prototypehub.storage.work.FileWork;
 import com.gaiys.proto.prototypehub.web.info.PrototypePageInfo;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
+import org.hswebframework.ezorm.core.param.Term;
 import org.hswebframework.ezorm.rdb.mapping.ReactiveRepository;
 import org.hswebframework.ezorm.rdb.operator.dml.query.SortOrder;
 import org.hswebframework.web.api.crud.entity.PagerResult;
@@ -73,6 +75,13 @@ public class PrototypeReviewThreadService {
                                             grant.share().getProjectId(),
                                             grant.share().getVersionId(),
                                             input);
+                            PrototypeQueryTerms.apply(
+                                    query,
+                                    input.getTerms(),
+                                    java.util.Map.of(
+                                            "state",
+                                            PrototypeQueryTerms.enumeration(
+                                                    "state", "open", "resolved")));
                             var identity = grant.identity();
                             if ("email".equals(identity.verificationLevel())) {
                                 return associations
@@ -183,6 +192,48 @@ public class PrototypeReviewThreadService {
             // 历史空负责人同样未分派；不根据账号状态或当前成员资格重新解释已保存的分派。
             query.toQuery().isNull(PrototypeReviewThreadEntity::getAssigneeId);
         }
+        PrototypeQueryTerms.apply(
+                query,
+                input.getTerms(),
+                java.util.Map.of(
+                        "state", PrototypeQueryTerms.enumeration("state", "open", "resolved"),
+                        "assignment",
+                                PrototypeQueryTerms.enumeration(
+                                        term ->
+                                                PrototypeQueryTerms.enumPredicates(
+                                                        term,
+                                                        value ->
+                                                                "mine".equals(value)
+                                                                        ? Term.of(
+                                                                                "assigneeId",
+                                                                                "eq",
+                                                                                actorId)
+                                                                        : Term.of(
+                                                                                "assigneeId",
+                                                                                "isnull",
+                                                                                null),
+                                                        value -> {
+                                                            if ("unassigned".equals(value))
+                                                                return Term.of(
+                                                                        "assigneeId",
+                                                                        "notnull",
+                                                                        null);
+                                                            var other =
+                                                                    Term.of(
+                                                                            "assigneeId",
+                                                                            "not",
+                                                                            actorId);
+                                                            other.setType(Term.Type.or);
+                                                            return PrototypeQueryTerms.group(
+                                                                    List.of(
+                                                                            Term.of(
+                                                                                    "assigneeId",
+                                                                                    "isnull",
+                                                                                    null),
+                                                                            other));
+                                                        }),
+                                        "mine",
+                                        "unassigned")));
         return query;
     }
 
@@ -660,6 +711,11 @@ public class PrototypeReviewThreadService {
                         .orderByDesc(PrototypeReviewThreadEntity::getPublicUpdatedAt)
                         .orderByAsc(PrototypeReviewThreadEntity::getId)
                         .getParam();
+        PrototypeQueryTerms.apply(
+                query,
+                input.getTerms(),
+                java.util.Map.of(
+                        "state", PrototypeQueryTerms.enumeration("state", "open", "resolved")));
         if (scope.visitor() && "email".equals(scope.level())) {
             if (input.getState() != null)
                 query.toQuery().and(PrototypeReviewThreadEntity::getState, input.getState());

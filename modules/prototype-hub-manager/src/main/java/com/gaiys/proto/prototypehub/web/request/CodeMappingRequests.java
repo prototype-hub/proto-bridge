@@ -14,6 +14,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 
 /** 代码卡只接收精确有界普通文本和同页说明指针，未知字段、标量强制转换与隐式覆盖均拒绝。 */
 public final class CodeMappingRequests {
@@ -101,6 +102,9 @@ public final class CodeMappingRequests {
     @Getter
     @Setter
     public static class Query extends Exact {
+        /** 完整用户分组；固定权限与上下文由服务端持有。 */
+        private List<Term> terms;
+
         @Size(max = 120)
         @Pattern(regexp = "[^\\x00]*")
         @JsonDeserialize(using = ApprovalRequests.Text.class)

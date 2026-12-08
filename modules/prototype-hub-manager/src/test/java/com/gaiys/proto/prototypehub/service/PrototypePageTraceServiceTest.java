@@ -190,6 +190,103 @@ class PrototypePageTraceServiceTest {
         verify(f.receipts, never()).record(any(), anyString(), anyString());
     }
 
+    @Test
+    void entriesExposeCompleteAuthorizedMembershipBeyondTheCurrentPage() {
+        var f = new Fixture(true);
+        var auth = mock(Authentication.class);
+        when(auth.hasPermission("prototype-hub-version", "query")).thenReturn(true);
+        var actor = new Actor("u", auth, false);
+        var version = new PrototypeVersionEntity();
+        version.setId("v");
+        version.setProjectId("p");
+        when(f.access.current()).thenReturn(Mono.just(actor));
+        when(f.access.requireVersion(actor, "v", Action.READ, true)).thenReturn(Mono.just(version));
+        when(f.revisions.require(version, "r")).thenReturn(Mono.just(f.fixed));
+        var pages =
+                java.util.stream.IntStream.range(0, 26)
+                        .mapToObj(
+                                i ->
+                                        new PrototypePageInfo(
+                                                "Page " + i,
+                                                "page-" + i,
+                                                i + ".html",
+                                                false,
+                                                List.of()))
+                        .toList();
+        when(f.revisions.pages(f.fixed)).thenReturn(Mono.just(pages));
+        var rows =
+                pages.stream()
+                        .map(
+                                page -> {
+                                    var row = new PrototypePageTraceContextEntity();
+                                    row.setPageId(page.pageId());
+                                    row.setConfigVersion(1L);
+                                    row.setUpdatedAt(2L);
+                                    return row;
+                                })
+                        .toList();
+        ReactiveQuery<PrototypePageTraceContextEntity> ids =
+                mock(ReactiveQuery.class, RETURNS_SELF);
+        ReactiveQuery<PrototypePageTraceContextEntity> page =
+                mock(ReactiveQuery.class, RETURNS_SELF);
+        when(f.contexts.createQuery()).thenReturn(ids, page, page);
+        when(ids.fetch()).thenReturn(Flux.fromIterable(rows));
+        when(page.count()).thenReturn(Mono.just(26));
+        when(page.fetch()).thenReturn(Flux.fromIterable(rows.subList(0, 20)));
+        StepVerifier.create(f.service.entries("v", "r", new PageTraceRequests.Page()))
+                .assertNext(
+                        result -> {
+                            assertEquals(20, result.data().size());
+                            assertEquals(26, result.total());
+                            assertEquals(26, result.entryPageIds().size());
+                            assertTrue(result.entryPageIds().contains("page-25"));
+                            assertEquals(0, result.pageIndex());
+                            assertEquals(20, result.pageSize());
+                        })
+                .verifyComplete();
+        verify(ids)
+                .setParam(
+                        argThat(
+                                query ->
+                                        !query.isPaging()
+                                                && query.getTerms().stream()
+                                                        .anyMatch(
+                                                                term ->
+                                                                        "projectId"
+                                                                                        .equals(
+                                                                                                term
+                                                                                                        .getColumn())
+                                                                                && "p"
+                                                                                        .equals(
+                                                                                                term
+                                                                                                        .getValue()))
+                                                && query.getTerms().stream()
+                                                        .anyMatch(
+                                                                term ->
+                                                                        "revisionId"
+                                                                                        .equals(
+                                                                                                term
+                                                                                                        .getColumn())
+                                                                                && "r"
+                                                                                        .equals(
+                                                                                                term
+                                                                                                        .getValue()))
+                                                && query.getTerms().stream()
+                                                        .anyMatch(
+                                                                term ->
+                                                                        "pageId"
+                                                                                        .equals(
+                                                                                                term
+                                                                                                        .getColumn())
+                                                                                && ((java.util
+                                                                                                                        .Collection<
+                                                                                                                ?>)
+                                                                                                        term
+                                                                                                                .getValue())
+                                                                                                .size()
+                                                                                        == 26)));
+    }
+
     private static PageTraceResponse.SourceDetail source(
             String kind, String id, long version, String title) {
         return new PageTraceResponse.SourceDetail(kind, id, title, version, Map.of());

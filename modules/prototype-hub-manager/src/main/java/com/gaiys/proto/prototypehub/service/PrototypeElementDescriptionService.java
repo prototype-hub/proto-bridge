@@ -6,6 +6,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Actor;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.web.info.PrototypePageInfo;
 import com.gaiys.proto.prototypehub.web.request.ElementDescriptionRequests;
 import com.gaiys.proto.prototypehub.web.response.ElementDescriptionResponse;
@@ -70,6 +71,11 @@ public class PrototypeElementDescriptionService {
                                             .getParam();
                             query.doPaging(input.getPageIndex(), input.getPageSize());
                             query.setParallelPager(true);
+                            PrototypeQueryTerms.apply(
+                                    query,
+                                    input.getTerms(),
+                                    java.util.Map.of(
+                                            "keyword", PrototypeQueryTerms.text("title", 120)));
                             // 所有权限/范围/标题条件先于COUNT及LIMIT，不在内存过滤分页结果。
                             return QueryHelper.queryPager(
                                     query,

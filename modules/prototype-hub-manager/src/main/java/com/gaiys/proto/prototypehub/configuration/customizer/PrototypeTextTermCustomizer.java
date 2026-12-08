@@ -1,5 +1,6 @@
 package com.gaiys.proto.prototypehub.configuration.customizer;
 
+import com.gaiys.proto.prototypehub.configuration.builder.PrototypeProjectRelationTermFragmentBuilder;
 import com.gaiys.proto.prototypehub.configuration.builder.PrototypeTextTermFragmentBuilder;
 import com.gaiys.proto.prototypehub.entity.PrototypeComponentCodeMappingEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeCopyEntryEntity;
@@ -67,6 +68,12 @@ public class PrototypeTextTermCustomizer implements TableMetadataCustomizer {
                     .orElseThrow()
                     .addFeature(PrototypeTextTermFragmentBuilder.COPY_LITERAL_CONTAINS);
         if (PrototypeProjectEntity.class.isAssignableFrom(entityType)) {
+            table.getColumn("id")
+                    .orElseThrow()
+                    .addFeature(PrototypeProjectRelationTermFragmentBuilder.TAG);
+            table.getColumn("id")
+                    .orElseThrow()
+                    .addFeature(PrototypeProjectRelationTermFragmentBuilder.FAVORITE);
             table.getColumn("ownerId")
                     .orElseThrow()
                     .addFeature(PrototypeTextTermFragmentBuilder.OWNER_PRESENT);

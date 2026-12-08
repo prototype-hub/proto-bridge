@@ -38,6 +38,30 @@ API 文档由运行实例的 `/v3/api-docs`、`/swagger-ui.html` 提供，是否
 
 分页响应保留原有项目角色、能力及版本修订信息；版本 `revisionCount` 仅对本页最多 100 个版本作一次分组统计，不读取修订文件清单。发布过的 `GET /prototype-hub/projects`、`GET /prototype-hub/versions?projectId=…` 继续返回数组，供既有调用方兼容；需要有界查询的新调用方应使用分页入口。
 
+## 分组查询
+
+以下项目读取入口可在原 JSON 中增加 `terms`，分页、排序和固定上下文保持原参数。节点使用标准 `{column,termType,value,type,terms}`；叶子默认 `termType=eq`，连接默认 `type=and`。纯组仅放 `terms`，叶子的 `terms` 可省略或为空。相邻条件 AND 优先于 OR，嵌套组保留括号，首个有效节点的连接符忽略。
+
+| 入口 | 可编辑行字段 |
+| --- | --- |
+| 项目列表/回收站 | `name`、`archived`、`groupName`、`tag`、`favoriteOnly` |
+| 版本列表/回收站 | `name`（映射版本名称） |
+| 文案清单 | `keyword`（text/businessTerm/note 复合 LIKE）、`kind`、`hasRequirement` |
+| 原始资产 `POST /assets/_query` | `search`（原路径） |
+| 修订资料 | `materialType`（prototype/image/document/link，默认仍混合） |
+| 元素说明/组件代码卡 | `keyword`（分别映射 title/alias） |
+| 视口检查 | `category`、`result` |
+| 页面追踪连线 | `keyword`（label）、`direction`（须提供固定 pageId） |
+| 评审总览/逐页线程 | `state`；成员总览另支持 `assignment=mine/unassigned`，访客禁止该字段 |
+| 页面交付 | `state` |
+| 单源搜索 | COPY: text/businessTerm/note/pagePath；MATERIAL: fileName/sourceTool/sourceName/sourceNotes/textContent/materialType；FEEDBACK: text |
+
+文本支持 `like/nlike/eq/not/in/nin/isnull/notnull`；复合 keyword 仅支持 `like`。枚举、布尔和标签 membership 支持 `eq/not/in/nin`。字段和枚举值沿各入口现有含义。`like/nlike` 区分大小写，`%` 匹配任意串，`_` 匹配一个字符，`\` 转义下一字符；结尾孤立转义符非法。文本操作数沿原入口长度上限，LIKE 额外允许用于 UI 外包的两个 `%` 字符。外部空串是实际空串比较，不代表省略；普通比较及负向比较都不命中 NULL，只有空值算子接受空/省略操作数。
+
+原始树最大深度8、节点128、叶子64；数组须同类型且有1–64项。先计算原始规模再剪空组；省略、null、空根数组及纯空组不增加条件。未知字段、算子、选项、类型错误或超限返回400，不能静默丢条件。每个完整用户树作为一个 AND 组与当前权限、项目/版本/修订/页面、访客可见范围及显式旧 flat 条件共同执行，COUNT与分页共享谓词。标签/当前用户收藏由 EXISTS 判断，不会丢失无绑定的 OR 命中行或重复项目。
+
+访客保障等级和全局搜索来源 `type` 仍为独立来源上下文，不参与行字段分组，也不跨来源合并结果。成员查询历史复用已有用户设置，公开分享不读写成员历史。
+
 ## Project organization and private favorites
 
 Project responses retain existing fields and add `groupName` (empty when unset), `tags` (deterministic name order), `archivedTime` (nullable Unix milliseconds), `organizationVersion`, `favorite` and `favoriteVersion`. Private fields always describe the current account, including ADMIN. List pages are enriched with bounded relation queries; published array GET stays an array containing all nondeleted projects.
@@ -587,7 +611,7 @@ The installation request downloaded by the administrator contains only `{schemaV
 
 内部成员使用 `/prototype-hub/versions/{versionId}/revisions/{revisionId}/assets`；所有入口要求当前有效账号、`prototype-hub-version.query` 与当前项目 READ 的交集，修订须真实属于该逻辑版本和项目。列表与导出固定显式修订，不自动切换最新修订；分享 token、guest 或预览凭证不授予此下载权限。
 
-`GET` 参数为 `pageIndex`（默认0，0–10000）、`pageSize`（默认50，1–100）、`search`（最长256字符，忽略大小写的原路径字面包含，`%`/`_` 为普通字符）。结果沿统一 `result` 封装：`{projectId,versionId,revisionId,manifestSha256,pageIndex,pageSize,total,totalBytes,assetCount,assetBytes,data}`；`data` 项为 `{path,size,sha256,mediaType}`，仅包含保存清单中的 `image/*`（包括 SVG），按原始路径 Java 字符串自然顺序排列。`total/totalBytes` 属于筛选集合，`assetCount/assetBytes` 属于完整修订资产集合；不返回存储路径或运行凭证。
+`GET` 保留原参数；`POST /_query` 接受相同分页和可选 `search/terms` JSON，完整清单筛选后才计算 total/totalBytes 和分页。`GET` 参数为 `pageIndex`（默认0，0–10000）、`pageSize`（默认50，1–100）、`search`（最长256字符，忽略大小写的原路径字面包含，`%`/`_` 为普通字符）。结果沿统一 `result` 封装：`{projectId,versionId,revisionId,manifestSha256,pageIndex,pageSize,total,totalBytes,assetCount,assetBytes,data}`；`data` 项为 `{path,size,sha256,mediaType}`，仅包含保存清单中的 `image/*`（包括 SVG），按原始路径 Java 字符串自然顺序排列。`total/totalBytes` 属于筛选集合，`assetCount/assetBytes` 属于完整修订资产集合；不返回存储路径或运行凭证。
 
 三个 POST 子路径 `/_file`、`/_zip`、`/_manifest` 使用相同 JSON：
 
@@ -644,7 +668,7 @@ entry包含id、kind（STATIC/MANUAL）、text、businessTerm、note、requireme
 
 `POST /prototype-hub/search/_query` is an authenticated, read-only member endpoint. It requires the existing `prototype-hub-version:query` action and current active project membership. `COPY` and `MATERIAL` use project READ; `FEEDBACK` retains project EDIT, including public messages and internal notes. A viewer cannot search feedback. Valid ADMIN exceptions follow the existing project scope rules. Guest/share credentials do not authorize this endpoint.
 
-The body requires `type` (`COPY`, `MATERIAL` or `FEEDBACK`) and a literal `keyword` of 1–100 characters after stripping surrounding whitespace. Optional `projectId`, `versionId` and `revisionId` only narrow the authorized scope; IDs contain 1–64 letters, digits, `_` or `-`. `pageIndex` defaults to 0 (0–10000); `pageSize` defaults to 20 (1–50). Each type has its own database count and page, sorted by source update time descending and source ID ascending. Out-of-range pages remain empty with the real total; count and rows do not promise a concurrent-write snapshot. Keywords are request-body data, not URL parameters.
+The body requires `type` (`COPY`, `MATERIAL` or `FEEDBACK`) and either a literal `keyword` of 1–100 characters after stripping surrounding whitespace or a nonempty normalized `terms` tree. When both are supplied they combine with AND; empty keywords plus empty groups remain invalid. Optional `projectId`, `versionId` and `revisionId` only narrow the authorized scope; IDs contain 1–64 letters, digits, `_` or `-`. `pageIndex` defaults to 0 (0–10000); `pageSize` defaults to 20 (1–50). Each type has its own database count and page, sorted by source update time descending and source ID ascending. Out-of-range pages remain empty with the real total; count and rows do not promise a concurrent-write snapshot. Keywords are request-body data, not URL parameters.
 
 - `COPY`: already collected static/manual text, business terms, notes and fixed page paths. Pages without collected entries are not included.
 - `MATERIAL`: file names, manually declared source tool/name/notes, and successfully extracted document text. Source URLs, image text, unextracted/failed document contents and external pages are not searched. Search itself never prepares missing text; an EDIT member can prepare it from the fixed material workspace.
@@ -762,7 +786,7 @@ Warning codes are `CAPACITY_EXCEEDED`, `STORAGE_UNAVAILABLE`, `CLEANUP_BACKLOG`,
 | POST `/relations`；PUT `/relations/{id}` | fromPageId、toPageId、label(必填≤120)、note(≤2000)、clientRequestId；PUT另带expectedVersion。两端不同，可有多条同端点人工命名关系。 |
 | POST `/relations/{id}/_delete` | expectedVersion、clientRequestId，返回true。 |
 | GET/PUT `/pages/{pageId}/context` | PUT完整替换entry、references及expectedVersion/clientRequestId；最多40项唯一(kind,id)。未保存version=-1，清空后仍保留行及版本。 |
-| POST `/entries/_query` | 分页读取人工entry=true的pageId/configVersion/updatedAt，不改变HTML入口。 |
+| POST `/entries/_query` | `{data,total,pageIndex,pageSize,entryPageIds}`；data分页读取人工entry=true的pageId/configVersion/updatedAt，entryPageIds为当前授权固定manifest内的完整入口ID集合，不受分页限制，不改变HTML入口。 |
 | POST `/pages/{pageId}/sources/_query` | kind及分页；返回kind/id/title/configVersion候选。 |
 | GET `/pages/{pageId}/sources/{kind}/{id}` | 精确授权纯文本title/configVersion/fields；缺失404，不获取外部网址。 |
 | POST `/pages/{pageId}/decisions/_query`；GET `/pages/{pageId}/decisions/{id}` | 分页或精确读取人工决策。 |

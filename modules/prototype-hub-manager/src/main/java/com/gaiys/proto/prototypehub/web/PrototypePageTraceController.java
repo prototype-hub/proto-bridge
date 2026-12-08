@@ -107,7 +107,7 @@ public class PrototypePageTraceController {
     @PostMapping("/entries/_query")
     @QueryAction
     @Operation(summary = "分页读取人工入口页声明")
-    public Mono<PagerResult<PageTraceResponse.Entry>> entries(
+    public Mono<PageTraceResponse.Entries> entries(
             @PathVariable String versionId,
             @PathVariable String revisionId,
             @Valid @RequestBody PageTraceRequests.Page input) {

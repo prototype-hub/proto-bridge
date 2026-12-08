@@ -8,8 +8,10 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 
 /** 固定页面清单的有界输入；不接收路径、条目来源、权限或客户端总数。 */
 public final class CopyInventoryRequests {
@@ -70,6 +72,9 @@ public final class CopyInventoryRequests {
     @Setter
     @Schema(description = "固定页文案数据库分页")
     public static class Query {
+        /** 完整用户分组；固定权限与上下文由服务端持有。 */
+        private List<Term> terms;
+
         @Min(0)
         @Max(10000)
         @Schema(description = "从零计页")

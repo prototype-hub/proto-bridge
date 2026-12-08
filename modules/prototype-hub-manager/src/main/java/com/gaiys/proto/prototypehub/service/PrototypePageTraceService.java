@@ -9,6 +9,7 @@ import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Request;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Actor;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.web.info.PageTraceSourceRef;
 import com.gaiys.proto.prototypehub.web.info.PrototypePageInfo;
 import com.gaiys.proto.prototypehub.web.request.PageTraceRequests;
@@ -17,10 +18,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
+import org.hswebframework.ezorm.core.param.Term;
 import org.hswebframework.ezorm.rdb.mapping.ReactiveRepository;
 import org.hswebframework.web.api.crud.entity.PagerResult;
 import org.hswebframework.web.api.crud.entity.QueryParamEntity;
@@ -235,6 +238,37 @@ public class PrototypePageTraceService {
                 query.orderByDesc(PrototypePageRelationEntity::getCreatedAt)
                         .orderByAsc(PrototypePageRelationEntity::getId)
                         .getParam();
+        PrototypeQueryTerms.apply(
+                param,
+                input.getTerms(),
+                Map.of(
+                        "keyword", PrototypeQueryTerms.text("label", 120),
+                        "direction",
+                                PrototypeQueryTerms.enumeration(
+                                        term -> {
+                                            if (input.getPageId() == null)
+                                                throw PrototypeHubException.badRequest(
+                                                        "error.prototype-hub.query_invalid",
+                                                        "PROTOTYPE_HUB_QUERY_INVALID");
+                                            return PrototypeQueryTerms.enumPredicates(
+                                                    term,
+                                                    value ->
+                                                            Term.of(
+                                                                    "incoming".equals(value)
+                                                                            ? "toPageId"
+                                                                            : "fromPageId",
+                                                                    "eq",
+                                                                    input.getPageId()),
+                                                    value ->
+                                                            Term.of(
+                                                                    "incoming".equals(value)
+                                                                            ? "toPageId"
+                                                                            : "fromPageId",
+                                                                    "not",
+                                                                    input.getPageId()));
+                                        },
+                                        "incoming",
+                                        "outgoing")));
         return paging(param, input);
     }
 
@@ -408,7 +442,7 @@ public class PrototypePageTraceService {
                         });
     }
 
-    public Mono<PagerResult<PageTraceResponse.Entry>> entries(
+    public Mono<PageTraceResponse.Entries> entries(
             String version, String revision, PageTraceRequests.Page input) {
         return prepare(version, revision, Action.READ)
                 .flatMap(
@@ -430,18 +464,46 @@ public class PrototypePageTraceService {
                                                     PrototypePageTraceContextEntity::getUpdatedAt)
                                             .orderByAsc(PrototypePageTraceContextEntity::getId)
                                             .getParam();
+                            if (scope.pages().isEmpty())
+                                return Mono.just(
+                                        new PageTraceResponse.Entries(
+                                                List.of(),
+                                                0,
+                                                input.getPageIndex(),
+                                                input.getPageSize(),
+                                                List.of()));
+                            query.toQuery()
+                                    .in(PrototypePageTraceContextEntity::getPageId, scope.pages());
+                            var allIds = query.clone().noPaging();
+                            // 完整IDs仅来自当前授权manifest，最大集合受manifest页数约束，不读取页面正文。
+                            var ids =
+                                    contexts.createQuery()
+                                            .setParam(allIds)
+                                            .select(PrototypePageTraceContextEntity::getPageId)
+                                            .fetch()
+                                            .map(PrototypePageTraceContextEntity::getPageId)
+                                            .collectList();
                             return QueryHelper.queryPager(
-                                    paging(query, input),
-                                    () ->
-                                            contexts.createQuery()
-                                                    .select(
-                                                            PrototypePageTraceContextEntity
-                                                                    ::getPageId,
-                                                            PrototypePageTraceContextEntity
-                                                                    ::getConfigVersion,
-                                                            PrototypePageTraceContextEntity
-                                                                    ::getUpdatedAt),
-                                    PageTraceResponse.Entry::of);
+                                            paging(query, input),
+                                            () ->
+                                                    contexts.createQuery()
+                                                            .select(
+                                                                    PrototypePageTraceContextEntity
+                                                                            ::getPageId,
+                                                                    PrototypePageTraceContextEntity
+                                                                            ::getConfigVersion,
+                                                                    PrototypePageTraceContextEntity
+                                                                            ::getUpdatedAt),
+                                            PageTraceResponse.Entry::of)
+                                    .zipWith(
+                                            ids,
+                                            (page, entryPageIds) ->
+                                                    new PageTraceResponse.Entries(
+                                                            page.getData(),
+                                                            page.getTotal(),
+                                                            page.getPageIndex(),
+                                                            page.getPageSize(),
+                                                            entryPageIds));
                         });
     }
 

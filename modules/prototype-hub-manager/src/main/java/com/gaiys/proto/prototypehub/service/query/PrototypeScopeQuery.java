@@ -1,5 +1,6 @@
 package com.gaiys.proto.prototypehub.service.query;
 
+import com.gaiys.proto.prototypehub.configuration.builder.PrototypeProjectRelationTermFragmentBuilder;
 import com.gaiys.proto.prototypehub.configuration.builder.PrototypeTextTermFragmentBuilder;
 import com.gaiys.proto.prototypehub.entity.PrototypeProjectEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeProjectFavoriteEntity;
@@ -15,6 +16,7 @@ import com.gaiys.proto.prototypehub.web.response.ProjectResponse;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 import org.hswebframework.ezorm.rdb.mapping.ReactiveRepository;
 import org.hswebframework.ezorm.rdb.operator.dml.query.Selects;
 import org.hswebframework.ezorm.rdb.operator.dml.query.SortOrder;
@@ -62,7 +64,33 @@ public class PrototypeScopeQuery {
             boolean administrator,
             PrototypeListQueryRequest request,
             boolean deleted) {
-        var query = projectQuery(userId, administrator, pageParameter(request), deleted);
+        var page = pageParameter(request);
+        PrototypeQueryTerms.apply(
+                page,
+                request.getTerms(),
+                java.util.Map.of(
+                        "name", PrototypeQueryTerms.text("name", 128),
+                        "archived",
+                                PrototypeQueryTerms.bool(
+                                        t ->
+                                                PrototypeQueryTerms.booleanChoice(
+                                                        t,
+                                                        Term.of("archivedTime", "notnull", null),
+                                                        Term.of("archivedTime", "isnull", null))),
+                        "groupName", PrototypeQueryTerms.text("groupName", 64),
+                        "tag",
+                                PrototypeQueryTerms.membership(
+                                        32, PrototypeProjectRelationTermFragmentBuilder::tag),
+                        "favoriteOnly",
+                                PrototypeQueryTerms.bool(
+                                        t ->
+                                                PrototypeQueryTerms.booleanChoice(
+                                                        t,
+                                                        PrototypeProjectRelationTermFragmentBuilder
+                                                                .favorite(userId, true),
+                                                        PrototypeProjectRelationTermFragmentBuilder
+                                                                .favorite(userId, false)))));
+        var query = projectQuery(userId, administrator, page, deleted);
         if (!deleted && request instanceof ProjectListQueryRequest input) {
             if (input.getArchived() != null)
                 query.where(
@@ -265,7 +293,12 @@ public class PrototypeScopeQuery {
             String projectId,
             PrototypeListQueryRequest request,
             boolean deleted) {
-        var query = versionQuery(userId, administrator, pageParameter(request), deleted);
+        var page = pageParameter(request);
+        PrototypeQueryTerms.apply(
+                page,
+                request.getTerms(),
+                java.util.Map.of("name", PrototypeQueryTerms.text("versionName", 128)));
+        var query = versionQuery(userId, administrator, page, deleted);
         String keyword = keyword(request);
         if (!keyword.isEmpty())
             query.where(

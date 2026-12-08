@@ -16,8 +16,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 import org.springframework.util.StringUtils;
 
 /** 固定范围来自路径；只接收人工文本和CSS视口，不接收身份、原型路径或附件。 */
@@ -146,6 +148,9 @@ public final class ViewportCheckRequests {
     @Setter
     @Schema(description = "固定页面人工记录的数据库分页")
     public static class Query {
+        /** 完整用户分组；固定权限与上下文由服务端持有。 */
+        private List<Term> terms;
+
         @Min(0)
         @Max(10000)
         @JsonDeserialize(using = IntegerValue.class)

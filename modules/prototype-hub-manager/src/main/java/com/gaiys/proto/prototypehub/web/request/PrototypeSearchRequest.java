@@ -1,21 +1,27 @@
 package com.gaiys.proto.prototypehub.web.request;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 
-/** 内部基础搜索的固定条件，不接受字段名、任意查询表达式或排序。 */
+/** 权限范围内的单源搜索；仅接受该来源的白名单分组字段，固定范围与排序由服务端拥有。 */
 @Getter
 @Setter
 @Schema(description = "权限范围内的基础搜索")
 public class PrototypeSearchRequest {
+    /** 完整用户分组；固定权限与上下文由服务端持有。 */
+    private List<Term> terms;
+
     public enum Type {
         COPY,
         MATERIAL,
@@ -26,7 +32,6 @@ public class PrototypeSearchRequest {
     @Schema(description = "已收录文案、资料元数据或正文、评审消息")
     private Type type;
 
-    @NotBlank
     @Size(max = 100)
     @Pattern(regexp = "[^\\x00\\p{Cs}]*")
     @Schema(description = "去除首尾空白后的1到100字符字面关键词，不作为SQL或通配符")
@@ -57,6 +62,12 @@ public class PrototypeSearchRequest {
     @JsonDeserialize(using = ViewportCheckRequests.IntegerValue.class)
     @Schema(description = "每页1到50项，默认20")
     private Integer pageSize = 20;
+
+    @JsonIgnore
+    @AssertTrue(message = "{error.prototype-hub.query_invalid}")
+    public boolean isSearchPresent() {
+        return keyword != null && !keyword.isBlank() || terms != null && !terms.isEmpty();
+    }
 
     public void setKeyword(String keyword) {
         this.keyword = keyword == null ? null : keyword.strip();

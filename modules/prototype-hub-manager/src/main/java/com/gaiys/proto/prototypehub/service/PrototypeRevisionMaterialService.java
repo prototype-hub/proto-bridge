@@ -6,6 +6,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Request;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.service.validation.RevisionMaterialSource;
 import com.gaiys.proto.prototypehub.storage.materials.text.MaterialTextExtractor;
 import com.gaiys.proto.prototypehub.storage.materials.text.PdfPreviewProcess;
@@ -77,6 +78,17 @@ public class PrototypeRevisionMaterialService {
                                             .getParam();
                             query.doPaging(input.getPageIndex(), input.getPageSize());
                             query.setParallelPager(true);
+                            PrototypeQueryTerms.apply(
+                                    query,
+                                    input.getTerms(),
+                                    java.util.Map.of(
+                                            "materialType",
+                                            PrototypeQueryTerms.enumeration(
+                                                    "materialType",
+                                                    "prototype",
+                                                    "image",
+                                                    "document",
+                                                    "link")));
                             return QueryHelper.queryPager(
                                     query,
                                     () ->

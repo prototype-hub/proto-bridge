@@ -9,6 +9,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Actor;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.web.info.PrototypePageInfo;
 import com.gaiys.proto.prototypehub.web.request.PageDeliveryRequests;
 import com.gaiys.proto.prototypehub.web.response.PageDeliveryResponse;
@@ -79,6 +80,17 @@ public class PrototypePageDeliveryService {
                                             .getParam();
                             query.doPaging(input.getPageIndex(), input.getPageSize());
                             query.setParallelPager(true);
+                            PrototypeQueryTerms.apply(
+                                    query,
+                                    input.getTerms(),
+                                    java.util.Map.of(
+                                            "state",
+                                            PrototypeQueryTerms.enumeration(
+                                                    "state",
+                                                    "DRAFT",
+                                                    "READY",
+                                                    "IN_PROGRESS",
+                                                    "DONE")));
                             // 权限/范围/状态先于COUNT和分页；只查已设置行，不构建整包页面关系表。
                             return QueryHelper.transformPageResult(
                                     QueryHelper.queryPager(

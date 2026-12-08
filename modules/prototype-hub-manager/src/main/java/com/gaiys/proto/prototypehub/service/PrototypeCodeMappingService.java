@@ -11,6 +11,7 @@ import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Request;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Actor;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.web.request.CodeMappingRequests;
 import com.gaiys.proto.prototypehub.web.response.CodeMappingResponse;
 import java.net.URI;
@@ -66,6 +67,11 @@ public class PrototypeCodeMappingService {
                                     .orderByAsc(PrototypeComponentCodeMappingEntity::getId);
                             query.doPaging(input.getPageIndex(), input.getPageSize());
                             query.setParallelPager(true);
+                            PrototypeQueryTerms.apply(
+                                    query,
+                                    input.getTerms(),
+                                    java.util.Map.of(
+                                            "keyword", PrototypeQueryTerms.text("alias", 120)));
                             // 范围与字面筛选同时用于COUNT和LIMIT；只批量装配当前有界页的说明状态。
                             return QueryHelper.transformPageResult(
                                     QueryHelper.queryPager(query, cards::createQuery, row -> row),

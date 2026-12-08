@@ -10,6 +10,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeCopySnapshotEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Request;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.storage.copy.PrototypeCopyExporter;
 import com.gaiys.proto.prototypehub.storage.copy.PrototypeCopyExtractor;
 import com.gaiys.proto.prototypehub.storage.copy.PrototypeCopyExtractor.Source;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
+import org.hswebframework.ezorm.core.param.Term;
 import org.hswebframework.ezorm.rdb.mapping.ReactiveQuery;
 import org.hswebframework.ezorm.rdb.mapping.ReactiveRepository;
 import org.hswebframework.ezorm.rdb.operator.dml.query.SortOrder;
@@ -175,6 +177,54 @@ public class PrototypeCopyInventoryService {
                                                             input.getPageIndex(),
                                                             input.getPageSize());
                                                     param.setParallelPager(true);
+                                                    PrototypeQueryTerms.apply(
+                                                            param,
+                                                            input.getTerms(),
+                                                            java.util.Map.of(
+                                                                    "keyword",
+                                                                            PrototypeQueryTerms
+                                                                                    .like(
+                                                                                            100,
+                                                                                            t ->
+                                                                                                    PrototypeQueryTerms
+                                                                                                            .alternatives(
+                                                                                                                    t,
+                                                                                                                    "text",
+                                                                                                                    "businessTerm",
+                                                                                                                    "note")),
+                                                                    "kind",
+                                                                            PrototypeQueryTerms
+                                                                                    .enumeration(
+                                                                                            t ->
+                                                                                                    PrototypeQueryTerms
+                                                                                                            .mapValues(
+                                                                                                                    t,
+                                                                                                                    "kind",
+                                                                                                                    value ->
+                                                                                                                            "STATIC"
+                                                                                                                                            .equals(
+                                                                                                                                                    value)
+                                                                                                                                    ? 0
+                                                                                                                                    : 1),
+                                                                                            "STATIC",
+                                                                                            "MANUAL"),
+                                                                    "hasRequirement",
+                                                                            PrototypeQueryTerms
+                                                                                    .bool(
+                                                                                            t ->
+                                                                                                    PrototypeQueryTerms
+                                                                                                            .booleanChoice(
+                                                                                                                    t,
+                                                                                                                    Term
+                                                                                                                            .of(
+                                                                                                                                    "requirementUrl",
+                                                                                                                                    "not",
+                                                                                                                                    ""),
+                                                                                                                    Term
+                                                                                                                            .of(
+                                                                                                                                    "requirementUrl",
+                                                                                                                                    "eq",
+                                                                                                                                    "")))));
                                                     return QueryHelper.queryPager(
                                                                     param,
                                                                     entries::createQuery,
