@@ -9,6 +9,7 @@ import com.gaiys.proto.prototypehub.service.PrototypeRevisionService;
 import com.gaiys.proto.prototypehub.service.PrototypeUploadService;
 import com.gaiys.proto.prototypehub.service.PrototypeVersionService;
 import com.gaiys.proto.prototypehub.web.info.PrototypePageInfo;
+import com.gaiys.proto.prototypehub.web.request.PreviewSessionRenewRequest;
 import com.gaiys.proto.prototypehub.web.request.PrototypeListQueryRequest;
 import com.gaiys.proto.prototypehub.web.request.RevisionComparisonRequest;
 import com.gaiys.proto.prototypehub.web.request.RevisionMaterialRequests;
@@ -203,6 +204,16 @@ public class PrototypeVersionController {
     public Mono<PreviewSessionResponse> revisionPreview(
             @PathVariable String id, @PathVariable String rid) {
         return previews.create(id, rid);
+    }
+
+    @PostMapping("/versions/{id}/revisions/{rid}/preview-session/_renew")
+    @QueryAction
+    @Operation(summary = "续期仍有效的本人固定快照预览会话", description = "重验当前账号、动作、项目与授权代次；保留运行文件地址，不复活已过期会话")
+    public Mono<PreviewSessionResponse> renewPreview(
+            @PathVariable String id,
+            @PathVariable String rid,
+            @Valid @RequestBody PreviewSessionRenewRequest request) {
+        return previews.renew(id, rid, request.token());
     }
 
     @PostMapping("/versions/{id}/revision-migration")

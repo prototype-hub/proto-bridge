@@ -41,6 +41,13 @@ public class PrototypeLicenseService implements PrototypeEntitlementProvider {
         return installations.current().map(this::status);
     }
 
+    /** 返回可选模块的功能目录；Web入口仍须单独校验当前管理员与查询动作。 */
+    public PrototypeAdvancedFeaturePolicy.FeatureCatalog features() {
+        var policy = advancedPolicies.getIfAvailable();
+        return new PrototypeAdvancedFeaturePolicy.FeatureCatalog(
+                1, policy != null, policy == null ? List.of() : policy.features());
+    }
+
     /** 安装锁内重验当前ADMIN，失败不改变上次接收记录；不记录封套、客户名称或签名。 */
     public Mono<ImportResult> importDocument(String document) {
         return Mono.defer(

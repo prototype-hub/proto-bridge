@@ -902,3 +902,11 @@ expectedVersion是0–9007199254740991的精确JSON整数，multipart使用等�
 Projects expose immutable `projectType` (`prototype` by default for old data/clients). The authenticated project query endpoint `GET /prototype-hub/projects/_types` reports installed provider availability; creating an unavailable type is rejected explicitly. Existing multipart version endpoints delegate non-prototype content to an installed `PrototypeContentProvider` after project authorization, keeping the same capacity, receipt and immutable-revision lifecycle. Providers run bounded file work outside database locks.
 
 Share create/update responses additionally expose `allowDownload`; missing historical values deny optional public exports. Metadata updates that omit the field retain its existing value. `PublicShareResponse.projectType` allows a separately installed frontend viewer to route after the normal password grant; optional export endpoints must validate `requireRevisionDownloadAccess` on every request. This flag does not grant guests access to existing internal asset endpoints.
+
+
+## 可授权功能目录与内部预览续期
+
+- `GET /prototype-hub/license/features`：仍要求安装与凭证管理的 `query` 动作及当前有效 ADMIN。标准响应的 `result` 为 `{schemaVersion:1,moduleAvailable,features:[{id,name,nameEn,legacyIds}]}`。目录由实际可选模块声明，不表示已获授权益；未安装模块时返回 `moduleAvailable=false` 和空数组。基础包不内置商业功能清单。
+- `POST /prototype-hub/versions/{id}/revisions/{rid}/preview-session/_renew`：JSON body 为 `{token}`，token 是当前 `runtimeBaseUrl` 最后一个路径段的64位小写十六进制短期凭据。沿版本 `query` 与当前项目 READ，且只允许原会话本人续期。返回原 `PreviewSessionResponse`，运行基础地址和入口地址保持不变，只有 `expiresAt` 更新为服务器当前时间加五分钟。
+
+续期在用户、项目锁内重新读取当前身份、成员授权代次、固定修订及存储绑定，拒绝已到期、被清理、撤权、停用、父资源删除或其他用户的会话。逻辑版本的 current 指针变化不改变该固定修订。资源读取继续逐次授权；续期不把平台登录令牌交给上传原型，不修改公开分享的独立有效期。短期凭据仅存摘要，不记录续期请求正文。

@@ -2,6 +2,7 @@ package com.gaiys.proto.prototypehub.web;
 
 import com.gaiys.proto.prototypehub.service.PrototypeLicenseService;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService;
+import com.gaiys.proto.prototypehub.service.license.PrototypeAdvancedFeaturePolicy.FeatureCatalog;
 import com.gaiys.proto.prototypehub.web.response.PrototypeLicenseStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -37,6 +38,13 @@ public class PrototypeLicenseController {
     @Operation(summary = "读取安装请求、凭证验证状态与实际准入")
     public Mono<PrototypeLicenseStatus> current() {
         return access.requireAdministrator().then(licenses.current());
+    }
+
+    @GetMapping("/features")
+    @QueryAction
+    @Operation(summary = "查询当前安装模块的可授权高级功能目录", description = "返回描述性业务标识与兼容别名，不代表已授予的功能")
+    public Mono<FeatureCatalog> features() {
+        return access.requireAdministrator().then(Mono.fromSupplier(licenses::features));
     }
 
     @PostMapping("/_import")
