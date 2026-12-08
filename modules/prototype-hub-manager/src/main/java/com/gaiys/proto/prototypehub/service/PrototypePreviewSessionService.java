@@ -128,6 +128,80 @@ public class PrototypePreviewSessionService {
                                 expiresAt));
     }
 
+    /** 用户、项目锁内续期当前固定快照；不替换短期凭据，避免重载原型和丢失交互状态。 */
+    public Mono<PreviewSessionResponse> renew(String versionId, String revisionId, String token) {
+        if (token == null || !token.matches("[a-f0-9]{64}")) return Mono.error(denied());
+        return access.current()
+                .flatMap(
+                        actor ->
+                                access.lockActiveUsers(actor.userId())
+                                        .then(sessions.findById(digest(token)))
+                                        .filter(
+                                                session ->
+                                                        actor.userId().equals(session.getUserId()))
+                                        .switchIfEmpty(
+                                                Mono.error(PrototypePreviewSessionService::denied))
+                                        .flatMap(
+                                                session ->
+                                                        access.lockProject(session.getProjectId())
+                                                                .then(
+                                                                        Mono.defer(
+                                                                                () ->
+                                                                                        renewLocked(
+                                                                                                actor
+                                                                                                        .userId(),
+                                                                                                versionId,
+                                                                                                revisionId,
+                                                                                                token)))))
+                .as(transactions::transactional)
+                .onErrorMap(
+                        error ->
+                                error instanceof PrototypeHubException
+                                        || error instanceof UnAuthorizedException,
+                        error -> denied());
+    }
+
+    private Mono<PreviewSessionResponse> renewLocked(
+            String userId, String versionId, String revisionId, String token) {
+        // 锁等待后重读原会话；require再次检查当前动作、成员代次及固定存储，不沿用签发时授权。
+        return sessions.findById(digest(token))
+                .filter(
+                        session ->
+                                userId.equals(session.getUserId())
+                                        && versionId.equals(session.getVersionId())
+                                        && revisionId.equals(session.getRevisionId())
+                                        && session.getExpiresAt() > System.currentTimeMillis())
+                .flatMap(
+                        session ->
+                                require(versionId, token)
+                                        .filter(revision -> revisionId.equals(revision.getId()))
+                                        .flatMap(revision -> extend(session, revision, token)))
+                .switchIfEmpty(Mono.error(PrototypePreviewSessionService::denied));
+    }
+
+    private Mono<PreviewSessionResponse> extend(
+            PrototypePreviewSessionEntity session, PrototypeRevisionEntity revision, String token) {
+        long now = System.currentTimeMillis();
+        long expiresAt = now + TTL_MILLIS;
+        String base = "/api/prototype-hub/runtime/" + session.getVersionId() + "/" + token;
+        // 即使授权重验期间刚好到期，也不能由晚到更新复活该会话；删除/清理后的0行更新同样拒绝。
+        return sessions.createUpdate()
+                .set(PrototypePreviewSessionEntity::getExpiresAt, expiresAt)
+                .where(PrototypePreviewSessionEntity::getId, session.getId())
+                .and(PrototypePreviewSessionEntity::getUserId, session.getUserId())
+                .and(PrototypePreviewSessionEntity::getRevisionId, revision.getId())
+                .gt(PrototypePreviewSessionEntity::getExpiresAt, now)
+                .execute()
+                .filter(updated -> updated == 1)
+                .switchIfEmpty(Mono.error(PrototypePreviewSessionService::denied))
+                .map(
+                        updated ->
+                                new PreviewSessionResponse(
+                                        base,
+                                        PrototypeUrls.preview(base, revision.getEntryFile()),
+                                        expiresAt));
+    }
+
     private Mono<Void> expired(String projectId, long now) {
         return sessions.createQuery()
                 .select(PrototypePreviewSessionEntity::getId)
