@@ -5,7 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gaiys.proto.notification.NotificationMailTransport;
-import com.gaiys.proto.notification.SmtpWork;
+import com.gaiys.proto.notification.service.SmtpWork;
 import com.gaiys.proto.prototypehub.configuration.properties.PrototypeHubStorageProperties;
 import com.gaiys.proto.prototypehub.storage.work.FileWork;
 import com.gaiys.proto.prototypehub.web.response.CapacityUsage;

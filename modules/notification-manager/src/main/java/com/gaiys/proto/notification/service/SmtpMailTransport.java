@@ -1,5 +1,8 @@
-package com.gaiys.proto.notification;
+package com.gaiys.proto.notification.service;
 
+import com.gaiys.proto.notification.BusinessMailPolicy;
+import com.gaiys.proto.notification.MailDeliveryResult;
+import com.gaiys.proto.notification.NotificationMailTransport;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import jakarta.mail.AuthenticationFailedException;

@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.gaiys.proto.configuration.OptionalMailHealthConfiguration;
 import com.gaiys.proto.notification.BusinessMailPolicy;
-import com.gaiys.proto.notification.SmtpMailTransport;
-import com.gaiys.proto.notification.SmtpWork;
+import com.gaiys.proto.notification.service.SmtpMailTransport;
+import com.gaiys.proto.notification.service.SmtpWork;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.notification.SmtpNotificationGateway;
 import io.micrometer.observation.ObservationRegistry;

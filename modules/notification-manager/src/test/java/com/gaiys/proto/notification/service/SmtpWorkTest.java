@@ -1,4 +1,4 @@
-package com.gaiys.proto.notification;
+package com.gaiys.proto.notification.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 

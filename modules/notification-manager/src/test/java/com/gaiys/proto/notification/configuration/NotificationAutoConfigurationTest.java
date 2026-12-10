@@ -1,7 +1,10 @@
-package com.gaiys.proto.notification;
+package com.gaiys.proto.notification.configuration;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.gaiys.proto.notification.MailDeliveryResult;
+import com.gaiys.proto.notification.NotificationMailTransport;
+import com.gaiys.proto.notification.service.SmtpWork;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;

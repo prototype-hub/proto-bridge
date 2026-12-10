@@ -1,5 +1,9 @@
-package com.gaiys.proto.notification;
+package com.gaiys.proto.notification.configuration;
 
+import com.gaiys.proto.notification.BusinessMailPolicy;
+import com.gaiys.proto.notification.NotificationMailTransport;
+import com.gaiys.proto.notification.service.SmtpMailTransport;
+import com.gaiys.proto.notification.service.SmtpWork;
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;

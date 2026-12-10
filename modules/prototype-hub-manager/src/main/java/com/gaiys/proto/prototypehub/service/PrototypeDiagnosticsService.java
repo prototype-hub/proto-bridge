@@ -1,7 +1,7 @@
 package com.gaiys.proto.prototypehub.service;
 
 import com.gaiys.proto.notification.NotificationMailTransport;
-import com.gaiys.proto.notification.SmtpWork;
+import com.gaiys.proto.notification.service.SmtpWork;
 import com.gaiys.proto.prototypehub.configuration.properties.PrototypeHubStorageProperties;
 import com.gaiys.proto.prototypehub.entity.FileCleanupEntity;
 import com.gaiys.proto.prototypehub.storage.work.FileWork;
