@@ -1,4 +1,4 @@
-package com.gaiys.proto.notification;
+package com.gaiys.proto.notification.service;
 
 import jakarta.annotation.PostConstruct;
 import java.lang.management.ManagementFactory;

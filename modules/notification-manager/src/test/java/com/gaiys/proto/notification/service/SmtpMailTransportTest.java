@@ -1,4 +1,4 @@
-package com.gaiys.proto.notification;
+package com.gaiys.proto.notification.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.gaiys.proto.notification.BusinessMailPolicy;
+import com.gaiys.proto.notification.MailDeliveryResult;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
