@@ -117,7 +117,7 @@ class DatabaseDescriptionIntegrationTest {
                 .map(EntityInfo::getEntityType)
                 .filter(type -> type.getName().startsWith("com.gaiys.proto."))
                 .forEach(localTypes::add);
-        assertEquals(33, localTypes.size());
+        assertEquals(47, localTypes.size());
         Map<String, Set<String>> addedColumns =
                 Map.of(
                         "p_viewport_check",
@@ -273,10 +273,24 @@ class DatabaseDescriptionIntegrationTest {
                         "p_share_visit",
                         "p_copy_snapshot",
                         "p_copy_entry",
-                        "p_review_association"),
+                        "p_review_association",
+                        "p_component_code_mapping",
+                        "p_demo_script",
+                        "p_design_token_package",
+                        "p_element_description",
+                        "p_page_delivery",
+                        "p_page_relation",
+                        "p_page_trace_context",
+                        "p_page_trace_decision",
+                        "p_project_favorite",
+                        "p_project_tag",
+                        "p_revision_approval",
+                        "p_revision_video",
+                        "p_usability_response",
+                        "p_usability_study"),
                 tables);
         // 新表逐字段校验真实注释，不能用总数替代持久化契约。
-        assertEquals(388, describedColumns);
+        assertEquals(597, describedColumns);
         assertTrue(columnNames("p_review_guest").containsAll(Set.of("enabled", "config_version")));
         for (String name :
                 Set.of(

@@ -573,6 +573,21 @@ class PrototypeHubReviewIdentityIntegrationTest {
             sql("drop trigger reject_review_fixture_delete on p_review_guest");
             sql("drop function reject_review_fixture_delete()");
         }
+        // 身份图清理提交后仍保留项目根，直到真实磁盘清理完成才释放容量。
+        assertFalse(retention.purgeProject(fixture.project).block(TIMEOUT));
+        assertEquals(
+                1, number("select count(*) as value from p_project where id=:id", fixture.project));
+        assertEquals(
+                1,
+                number(
+                        "select count(*) as value from p_file_cleanup where project_id=:id",
+                        fixture.project));
+        fileCleanup.retryPending().block(TIMEOUT);
+        assertEquals(
+                0,
+                number(
+                        "select count(*) as value from p_file_cleanup where project_id=:id",
+                        fixture.project));
         assertTrue(retention.purgeProject(fixture.project).block(TIMEOUT));
         for (String table :
                 List.of(

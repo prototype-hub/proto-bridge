@@ -26,12 +26,15 @@ import org.hswebframework.web.api.crud.entity.GenericEntity;
 @Schema(description = "固定修订正式批准与发布决策历史")
 public class PrototypeRevisionApprovalEntity extends GenericEntity<String> {
     @Column(name = "project_id", length = 64, nullable = false)
+    @Schema(description = "所属项目标识")
     private String projectId;
 
     @Column(name = "version_id", length = 64, nullable = false)
+    @Schema(description = "所属逻辑版本标识")
     private String versionId;
 
     @Column(name = "revision_id", length = 64, nullable = false)
+    @Schema(description = "决策所属不可变修订标识")
     private String revisionId;
 
     @Column(name = "config_version", nullable = false)
@@ -43,9 +46,11 @@ public class PrototypeRevisionApprovalEntity extends GenericEntity<String> {
     private String action;
 
     @Column(nullable = false)
+    @Schema(description = "本次决策后的批准状态")
     private Boolean approved;
 
     @Column(nullable = false)
+    @Schema(description = "本次决策后的发布状态")
     private Boolean published;
 
     @Column(name = "approval_id", length = 64)
@@ -57,6 +62,7 @@ public class PrototypeRevisionApprovalEntity extends GenericEntity<String> {
     private String publicationId;
 
     @Column(name = "actor_id", length = 64, nullable = false)
+    @Schema(description = "作出决策的账号标识")
     private String actorId;
 
     @Column(name = "actor_name", length = 128, nullable = false)
@@ -68,5 +74,6 @@ public class PrototypeRevisionApprovalEntity extends GenericEntity<String> {
     private String note;
 
     @Column(name = "create_time", nullable = false)
+    @Schema(description = "决策创建时间，Unix毫秒")
     private Long createTime;
 }
