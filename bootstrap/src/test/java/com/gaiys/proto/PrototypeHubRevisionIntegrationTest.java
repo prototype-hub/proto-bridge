@@ -945,13 +945,15 @@ class PrototypeHubRevisionIntegrationTest {
         assertEquals(1, count("p_creation_receipt"));
         assertEquals(2, count("p_file_cleanup"));
         assertEquals(2, directoryCount(project));
+        assertFalse(retention.purgeProject(project).block(TIMEOUT));
+        assertEquals(1, count("p_project"));
+        cleanup.retryPending().block(TIMEOUT);
+        assertEquals(0, count("p_file_cleanup"));
+        assertEquals(0, directoryCount(project));
         assertTrue(retention.purgeProject(project).block(TIMEOUT));
         assertEquals(0, count("p_project"));
         assertEquals(0, count("p_project_member"));
         assertEquals(0, count("p_creation_receipt"));
-        cleanup.retryPending().block(TIMEOUT);
-        assertEquals(0, count("p_file_cleanup"));
-        assertEquals(0, directoryCount(project));
         String newProject = keyedProject("retention-project-key");
         assertNotEquals(project, newProject);
         JsonNode replacement =
@@ -1338,7 +1340,12 @@ class PrototypeHubRevisionIntegrationTest {
             children.add(child);
         }
         versions.insert(Flux.fromIterable(children)).block(TIMEOUT);
-        String later = project();
+        // 50个保留根已超过免费额度；直接登记游标候选，HTTP容量门禁继续由容量用例验证。
+        PrototypeProjectEntity laterFixture = new PrototypeProjectEntity();
+        org.springframework.beans.BeanUtils.copyProperties(source, laterFixture);
+        laterFixture.setId("later-project");
+        projects.insert(laterFixture).block(TIMEOUT);
+        String later = laterFixture.getId();
         ageProject(later);
         retention.purgeExpired().block(TIMEOUT);
         assertNull(projects.findById(later).block(TIMEOUT));
@@ -1718,10 +1725,17 @@ class PrototypeHubRevisionIntegrationTest {
         JsonNode exported = storageExport(null);
         assertTrue(exported.path("referencesComplete").asBoolean());
         assertTrue(exported.path("receiptReferencesChecked").asBoolean());
-        assertEquals(4, exported.path("formatVersion").asInt());
-        assertEquals("immutable-revisions-materials-v1", exported.path("sourceSchema").asText());
+        assertEquals(7, exported.path("formatVersion").asInt());
+        assertEquals("immutable-revisions-videos-v1", exported.path("sourceSchema").asText());
         assertTrue(exported.path("imageReferencesChecked").asBoolean());
         assertTrue(exported.path("materialReferencesChecked").asBoolean());
+        assertTrue(exported.path("tokenPackageReferencesChecked").asBoolean());
+        assertTrue(exported.path("usabilityReferencesChecked").asBoolean());
+        assertTrue(exported.path("videoReferencesChecked").asBoolean());
+        assertTrue(exported.path("tokenPackageEntries").isArray());
+        assertTrue(exported.path("tokenPackageEntries").isEmpty());
+        assertTrue(exported.path("videoEntries").isArray());
+        assertTrue(exported.path("videoEntries").isEmpty());
         assertTrue(exported.path("materialEntries").isArray());
         assertTrue(exported.path("materialEntries").isEmpty());
         assertTrue(exported.path("imageEntries").isArray());

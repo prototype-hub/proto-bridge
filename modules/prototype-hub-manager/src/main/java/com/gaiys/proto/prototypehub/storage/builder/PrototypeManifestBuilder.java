@@ -33,6 +33,7 @@ public class PrototypeManifestBuilder {
     public Built build(Path site, String entry) throws Exception {
         SafePaths.within(site, entry);
         var files = new ArrayList<PrototypeManifest.FileEntry>();
+        byte[] buffer = new byte[8192];
         long total = 0;
         // 文件额度与目录枚举预算分开，避免合法 ZIP 的隐式父目录占用文件名额。
         // 独立节点预算同时约束 legacy 深目录扫描；遍历时不聚合整个目录树。
@@ -54,7 +55,6 @@ public class PrototypeManifestBuilder {
                 MessageDigest digest = MessageDigest.getInstance("SHA-256");
                 long size = 0;
                 try (var input = new DigestInputStream(Files.newInputStream(safe), digest)) {
-                    byte[] buffer = new byte[8192];
                     int read;
                     while ((read = input.read(buffer)) != -1) {
                         size = Math.addExact(size, read);

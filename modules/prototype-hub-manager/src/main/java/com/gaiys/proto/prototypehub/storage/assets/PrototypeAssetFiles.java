@@ -10,6 +10,7 @@ import com.gaiys.proto.prototypehub.storage.extractor.SecureZipExtractor;
 import com.gaiys.proto.prototypehub.storage.manifest.PrototypeManifest.FileEntry;
 import com.gaiys.proto.prototypehub.storage.paths.SafePaths;
 import com.gaiys.proto.prototypehub.web.request.AssetExportRequest;
+import java.io.BufferedOutputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -18,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -159,6 +161,7 @@ public class PrototypeAssetFiles {
         private final Snapshot snapshot;
         private final List<FileEntry> selected;
         private final Format format;
+        private final byte[] buffer = new byte[8192];
         private Path directory;
         private Path output;
         private LimitedOutput sink;
@@ -181,9 +184,11 @@ public class PrototypeAssetFiles {
             directory = Files.createTempDirectory("prototypehub-assets-");
             output = directory.resolve("export");
             if (format != Format.MANIFEST) {
+                // ZIP头包含逐字节写入；在预算检查下缓冲磁盘写入，限额和取消仍逐次生效。
                 sink =
                         new LimitedOutput(
-                                Files.newOutputStream(output), properties.getMaxUploadSizeBytes());
+                                new BufferedOutputStream(Files.newOutputStream(output)),
+                                properties.getMaxUploadSizeBytes());
                 if (format == Format.ZIP) zip = new ZipOutputStream(sink, StandardCharsets.UTF_8);
             }
         }
@@ -199,8 +204,10 @@ public class PrototypeAssetFiles {
             Path source;
             try {
                 source = SafePaths.within(site, entry.path());
-                if (!Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)
-                        || Files.size(source) != entry.size())
+                var attributes =
+                        Files.readAttributes(
+                                source, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (!attributes.isRegularFile() || attributes.size() != entry.size())
                     throw error("CONTENT_UNAVAILABLE", 409);
             } catch (IOException | PrototypeHubException failure) {
                 throw error("CONTENT_UNAVAILABLE", 409);
@@ -215,7 +222,6 @@ public class PrototypeAssetFiles {
             try (var input =
                     Files.newInputStream(
                             source, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-                byte[] buffer = new byte[8192];
                 int read;
                 while ((read = input.read(buffer)) != -1) {
                     check();

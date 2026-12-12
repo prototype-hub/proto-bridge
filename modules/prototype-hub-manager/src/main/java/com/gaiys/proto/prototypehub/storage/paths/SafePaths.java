@@ -3,12 +3,16 @@ package com.gaiys.proto.prototypehub.storage.paths;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.Pattern;
 
+/** 每次解析均校验存储根内的路径及符号链接；不缓存校验结果，实际磁盘读写仍由调用方负责。 */
 public final class SafePaths {
+    private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,128}");
+
     private SafePaths() {}
 
     public static String id(String value) {
-        if (value == null || !value.matches("[A-Za-z0-9_-]{1,128}"))
+        if (value == null || !ID.matcher(value).matches())
             throw PrototypeHubException.invalidPath();
         return value;
     }
@@ -40,7 +44,13 @@ public final class SafePaths {
     }
 
     public static Path storedVersion(Path root, String projectId, String sitePath) {
-        Path versions = project(root, projectId).resolve("versions");
+        // within随后完整检查所有路径段；预期父目录只需词法计算，避免重复探测同一父目录。
+        Path versions =
+                root.toAbsolutePath()
+                        .normalize()
+                        .resolve("projects")
+                        .resolve(id(projectId))
+                        .resolve("versions");
         Path site = within(root, sitePath);
         Path version = site.getParent();
         if (!"site".equals(site.getFileName().toString())

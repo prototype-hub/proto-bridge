@@ -45,6 +45,7 @@ public class FixedSnapshotFiles {
                         .resolve("site");
         Files.createDirectory(target.site());
         var seen = new HashSet<String>();
+        byte[] buffer = new byte[8192];
         long total = 0;
         for (var file : manifest.files()) {
             if (!seen.add(file.path())
@@ -64,7 +65,6 @@ public class FixedSnapshotFiles {
             try (var bytes = Files.newInputStream(input);
                     var destination =
                             Files.newOutputStream(output, StandardOpenOption.CREATE_NEW)) {
-                byte[] buffer = new byte[8192];
                 int count;
                 while ((count = bytes.read(buffer)) != -1) {
                     copied = Math.addExact(copied, count);

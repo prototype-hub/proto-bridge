@@ -299,7 +299,7 @@ class PrototypeHubNamingMigrationTest {
         Map<String, MenuEntity> actual =
                 menus.createQuery().fetch().collectMap(MenuEntity::getCode).block(TIMEOUT);
         assertNotNull(actual);
-        assertEquals(18, actual.size());
+        assertEquals(19, actual.size());
         assertTrue(actual.containsKey("prototype-hub"));
         MenuEntity project = actual.get("prototype-hub/Project");
         assertNotNull(project);
@@ -329,7 +329,13 @@ class PrototypeHubNamingMigrationTest {
                                         "prototype-hub-search",
                                         "全局搜索",
                                         "Search",
-                                        "prototype-hub-version"))
+                                        "prototype-hub-version"),
+                                "Diagnostics",
+                                List.of(
+                                        "prototype-hub-diagnostics",
+                                        "本地运行诊断",
+                                        "Local diagnostics",
+                                        "prototype-hub-diagnostics"))
                         .entrySet()) {
             MenuEntity menu = actual.get("prototype-hub/" + entry.getKey());
             assertNotNull(menu);
@@ -349,6 +355,7 @@ class PrototypeHubNamingMigrationTest {
                     menu.getPermissions());
         }
         assertTrue(actual.get("prototype-hub/Statistics").getButtons().isEmpty());
+        assertTrue(actual.get("prototype-hub/Diagnostics").getButtons().isEmpty());
         var credentialButtons = actual.get("prototype-hub/License").getButtons();
         assertEquals(1, credentialButtons.size());
         JsonNode credentialButton = mapper.valueToTree(credentialButtons.getFirst());

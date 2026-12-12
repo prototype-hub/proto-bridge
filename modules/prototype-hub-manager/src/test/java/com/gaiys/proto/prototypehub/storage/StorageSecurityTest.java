@@ -151,6 +151,26 @@ class StorageSecurityTest {
     }
 
     @Test
+    void storedVersionRejectsSymlinksAtEveryStoragePathSegment() throws Exception {
+        Path outside = Files.createDirectory(root.resolve("outside"));
+        for (String prefix :
+                List.of(
+                        "projects",
+                        "projects/p",
+                        "projects/p/versions",
+                        "projects/p/versions/v",
+                        "projects/p/versions/v/site")) {
+            Path storage = Files.createDirectory(root.resolve(UUID.randomUUID().toString()));
+            Path link = storage.resolve(prefix);
+            Files.createDirectories(link.getParent());
+            Files.createSymbolicLink(link, outside);
+            assertThrows(
+                    PrototypeHubException.class,
+                    () -> SafePaths.storedVersion(storage, "p", "projects/p/versions/v/site"));
+        }
+    }
+
+    @Test
     void cleanupCanonicalPathsNormalizeLegacyAliasesButRejectOtherProjectsAndRoots() {
         assertEquals(
                 "projects/p/versions/v/site",

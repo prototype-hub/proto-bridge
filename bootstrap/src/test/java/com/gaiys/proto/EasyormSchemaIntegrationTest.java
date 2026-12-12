@@ -160,7 +160,7 @@ class EasyormSchemaIntegrationTest {
                         columns.contains(column.getName()),
                         mapping.getName() + "." + column.getName());
         }
-        assertTrue(expected.size() >= 20, expected.toString());
+        assertEquals(55, expected.size(), expected.toString());
         assertEquals(
                 expected,
                 strings(
@@ -199,6 +199,7 @@ class EasyormSchemaIntegrationTest {
                         "prototype-hub/Statistics",
                         "prototype-hub/License",
                         "prototype-hub/Search",
+                        "prototype-hub/Diagnostics",
                         "system",
                         "system/Basis",
                         "system/User",
@@ -263,9 +264,8 @@ class EasyormSchemaIntegrationTest {
     }
 
     @Test
-    void organizationUpgradeFromOldFortyFiveTablesKeepsCoverAndExistingDeliveryRows()
-            throws Exception {
-        // Reconstruct the original 45-table F11 fixture before replaying its unchanged upgrade.
+    void organizationUpgradeKeepsCoverAndExistingDeliveryRows() throws Exception {
+        // 保留后续规范包、研究及视频的四张基础表，只回放分类和页面追踪之前的结构。
         execute(
                 "DROP TABLE p_component_code_mapping, p_page_relation, p_page_trace_context, p_page_trace_decision");
         execute("DROP TABLE p_project_tag, p_project_favorite");
@@ -292,7 +292,7 @@ class EasyormSchemaIntegrationTest {
                                     + " t WHERE id LIKE 'old-org-%'"));
         try {
             assertEquals(
-                    "45",
+                    "49",
                     scalar(
                             "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
             synchronize(PrototypeProjectEntity.class);
@@ -300,7 +300,7 @@ class EasyormSchemaIntegrationTest {
             synchronize(PrototypeProjectFavoriteEntity.class);
             synchronize(PrototypeProjectEntity.class);
             assertEquals(
-                    "47",
+                    "51",
                     scalar(
                             "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
             assertEquals(
@@ -322,6 +322,9 @@ class EasyormSchemaIntegrationTest {
                             "p_demo_script",
                             "p_project"))
                 execute("DELETE FROM " + table + " WHERE id LIKE 'old-org-%'");
+            synchronize(PrototypeProjectEntity.class);
+            synchronize(PrototypeProjectTagEntity.class);
+            synchronize(PrototypeProjectFavoriteEntity.class);
             synchronize(PrototypePageRelationEntity.class);
             synchronize(PrototypePageTraceContextEntity.class);
             synchronize(PrototypePageTraceDecisionEntity.class);
@@ -330,8 +333,7 @@ class EasyormSchemaIntegrationTest {
     }
 
     @Test
-    void pageTraceabilityUpgradeFromFortySevenTablesPreservesSourcesAndPersistedMetadata()
-            throws Exception {
+    void pageTraceabilityUpgradePreservesSourcesAndPersistedMetadata() throws Exception {
         execute(
                 "DROP TABLE p_component_code_mapping, p_page_relation, p_page_trace_context, p_page_trace_decision");
         execute(
@@ -346,12 +348,12 @@ class EasyormSchemaIntegrationTest {
                         PrototypePageTraceDecisionEntity.class);
         try {
             assertEquals(
-                    "47",
+                    "51",
                     scalar(
                             "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
             for (var type : types) synchronize(type);
             assertEquals(
-                    "50",
+                    "54",
                     scalar(
                             "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
             assertEquals(
@@ -391,8 +393,7 @@ class EasyormSchemaIntegrationTest {
     }
 
     @Test
-    void codeMappingUpgradeFromFiftyTablesPreservesSourcesReceiptsAndNonemptyCards()
-            throws Exception {
+    void codeMappingUpgradePreservesSourcesReceiptsAndNonemptyCards() throws Exception {
         execute("DROP TABLE p_component_code_mapping");
         execute(
                 "INSERT INTO p_element_description(id,project_id,version_id,revision_id,page_id,title,purpose,input_rules,permission_rules,navigation_rules,notes,config_version,created_at,updated_at) VALUES ('old-code-source','code-project','code-version','code-revision','code-page','Retained description','Purpose','','','','',3,1,2)");
@@ -408,12 +409,12 @@ class EasyormSchemaIntegrationTest {
                                     + " t WHERE id LIKE 'old-code-%'"));
         try {
             assertEquals(
-                    "50",
+                    "54",
                     scalar(
                             "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
             synchronize(PrototypeComponentCodeMappingEntity.class);
             assertEquals(
-                    "51",
+                    "55",
                     scalar(
                             "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
             for (var entry : previous.entrySet())
