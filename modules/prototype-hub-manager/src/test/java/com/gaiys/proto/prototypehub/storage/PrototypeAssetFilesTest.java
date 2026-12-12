@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CancellationException;
@@ -219,6 +220,50 @@ class PrototypeAssetFilesTest {
             }
             assertFalse(Files.exists(output.getParent()));
         }
+    }
+
+    @Test
+    void manySmallAssetsProduceACompleteZipAndRejectFinishingAfterCancellation() throws Exception {
+        var files = files();
+        var entries = new ArrayList<FileEntry>();
+        for (int i = 0; i < 200; i++) {
+            String path = "icons/" + i + ".svg";
+            String content = "<svg><path id=\"" + i + "\"/></svg>";
+            entries.add(entry(path, content, "image/svg+xml"));
+            write(path, content);
+        }
+        var snapshot = files.snapshot(revision(entries));
+        var attempt = files.attempt(snapshot, entries, Format.ZIP);
+        Path output;
+        try {
+            attempt.open();
+            for (var entry : entries) attempt.copy(entry);
+            output = attempt.finish();
+            assertTrue(Files.size(output) > 8192);
+            try (var zip = new ZipFile(output.toFile(), StandardCharsets.UTF_8)) {
+                assertEquals(entries.size() + 1, zip.size());
+                for (var entry : entries)
+                    assertEquals(
+                            entry.sha256(),
+                            hash(zip.getInputStream(zip.getEntry(entry.path())).readAllBytes()));
+                var manifest =
+                        mapper.readTree(
+                                zip.getInputStream(
+                                        zip.getEntry(PrototypeAssetFiles.ZIP_MANIFEST_PATH)));
+                assertEquals(entries.size(), manifest.get("files").size());
+            }
+        } finally {
+            attempt.close();
+        }
+        assertFalse(Files.exists(output.getParent()));
+
+        var cancelled = files.attempt(snapshot, entries, Format.ZIP);
+        cancelled.open();
+        cancelled.copy(entries.getFirst());
+        cancelled.cancel();
+        cancelled.close();
+        assertThrows(CancellationException.class, cancelled::finish);
+        assertThrows(CancellationException.class, cancelled::open);
     }
 
     @Test
