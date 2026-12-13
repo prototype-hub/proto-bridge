@@ -34,9 +34,11 @@ import reactor.core.scheduler.Schedulers;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "spring.config.import=classpath:application-default.yml", "proto.redis.enabled=false",
+            "spring.config.import=classpath:application-default.yml",
+            "proto.redis.enabled=false",
             "proto.logging.elasticsearch.enabled=false",
-                    "proto.security.login-encryption-enabled=false",
+            "captcha.enabled=false",
+            "proto.security.login-encryption-enabled=false",
             "prototype-hub.cleanup.interval-ms=3600000"
         })
 @Testcontainers
@@ -73,6 +75,7 @@ class PrototypeHubProjectOrganizationIntegrationTest {
     @Autowired ReactiveRepository<PrototypeProjectTagEntity, String> tags;
     @Autowired ReactiveRepository<PrototypeProjectFavoriteEntity, String> favorites;
     @Autowired PrototypeRetentionService retention;
+    @Autowired com.gaiys.proto.prototypehub.service.FileCleanupService cleanup;
     @Autowired com.gaiys.proto.prototypehub.service.query.PrototypeScopeQuery scope;
     private String admin;
 
@@ -81,6 +84,112 @@ class PrototypeHubProjectOrganizationIntegrationTest {
         PrototypeHubTestData.clear(database);
         client = client.mutate().responseTimeout(TIMEOUT).build();
         admin = login("admin");
+    }
+
+    @Test
+    void privateCoverUploadReplacementAndRetentionKeepOwnershipUntilFilesAreClean()
+            throws Exception {
+        Actor owner = actor(List.of("query", "save", "delete"));
+        Actor viewer = actor(List.of("query", "save"));
+        Actor outsider = actor(List.of("query", "save"));
+        String id = create(owner.token()).path("id").asText();
+        member(id, viewer, "viewer");
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(
+                new java.awt.image.BufferedImage(3, 2, java.awt.image.BufferedImage.TYPE_INT_RGB),
+                "png",
+                bytes);
+        byte[] png = bytes.toByteArray();
+        uploadCover(id, viewer.token(), png, 403);
+        uploadCover(id, outsider.token(), png, 404);
+        String first = uploadCover(id, owner.token(), png, 200).path("cover").asText();
+        var firstFile = coverFile(id, first);
+        assertTrue(java.nio.file.Files.exists(firstFile));
+        client.get()
+                .uri(first)
+                .header("X-Access-Token", viewer.token())
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectHeader()
+                .contentType("image/png")
+                .expectBody()
+                .consumeWith(response -> assertArrayEquals(png, response.getResponseBody()));
+        call(HttpMethod.GET, first, outsider.token(), null, 404);
+        uploadCover(id, owner.token(), "<svg/>".getBytes(StandardCharsets.UTF_8), 400);
+        assertEquals(
+                first,
+                result(HttpMethod.GET, PROJECTS + "/" + id, owner.token(), null)
+                        .path("cover")
+                        .asText());
+        String second = uploadCover(id, owner.token(), png, 200).path("cover").asText();
+        var secondFile = coverFile(id, second);
+        assertNotEquals(first, second);
+        call(HttpMethod.GET, first, owner.token(), null, 404);
+        cleanup.retryPending().block(TIMEOUT);
+        assertFalse(java.nio.file.Files.exists(firstFile));
+        assertTrue(java.nio.file.Files.exists(secondFile));
+        assertEquals(
+                "",
+                result(HttpMethod.DELETE, PROJECTS + "/" + id + "/cover", owner.token(), null)
+                        .path("cover")
+                        .asText(""));
+        cleanup.retryPending().block(TIMEOUT);
+        assertFalse(java.nio.file.Files.exists(secondFile));
+        String retained = uploadCover(id, owner.token(), png, 200).path("cover").asText();
+        var retainedFile = coverFile(id, retained);
+        result(HttpMethod.DELETE, PROJECTS + "/" + id, owner.token(), null);
+        assertFalse(retention.purgeProject(id).block(TIMEOUT));
+        call(HttpMethod.GET, retained, owner.token(), null, 404);
+        // 即使误入队，软删项目仍是封面文件引用；到期事务会先清空引用再允许物理删除。
+        cleanup.enqueueReviewImage(id, null, FILES.relativize(retainedFile).toString())
+                .block(TIMEOUT);
+        cleanup.retryPending().block(TIMEOUT);
+        assertTrue(java.nio.file.Files.exists(retainedFile));
+        database.sql("UPDATE p_project SET deleted_time=1 WHERE id=:id")
+                .bind("id", id)
+                .fetch()
+                .rowsUpdated()
+                .block(TIMEOUT);
+        database.sql("UPDATE p_file_cleanup SET next_attempt=0 WHERE project_id=:id")
+                .bind("id", id)
+                .fetch()
+                .rowsUpdated()
+                .block(TIMEOUT);
+        assertFalse(retention.purgeProject(id).block(TIMEOUT));
+        assertNotNull(projects.findById(id).block(TIMEOUT));
+        cleanup.retryPending().block(TIMEOUT);
+        assertFalse(java.nio.file.Files.exists(retainedFile));
+        assertTrue(retention.purgeProject(id).block(TIMEOUT));
+        assertNull(projects.findById(id).block(TIMEOUT));
+    }
+
+    private JsonNode uploadCover(String id, String token, byte[] bytes, int status) {
+        var parts = new org.springframework.http.client.MultipartBodyBuilder();
+        parts.part("file", new org.springframework.core.io.ByteArrayResource(bytes))
+                .filename("cover.png");
+        return client.post()
+                .uri(PROJECTS + "/" + id + "/cover")
+                .header("X-Access-Token", token)
+                .body(
+                        org.springframework.web.reactive.function.BodyInserters.fromMultipartData(
+                                parts.build()))
+                .exchange()
+                .expectStatus()
+                .isEqualTo(status)
+                .expectBody(JsonNode.class)
+                .returnResult()
+                .getResponseBody()
+                .path("result");
+    }
+
+    private java.nio.file.Path coverFile(String projectId, String cover) {
+        return FILES.resolve(
+                "projects/"
+                        + projectId
+                        + "/review-images/"
+                        + cover.substring(cover.lastIndexOf('/') + 1)
+                        + "/image");
     }
 
     @AfterAll
@@ -334,11 +443,11 @@ class PrototypeHubProjectOrganizationIntegrationTest {
                 HttpMethod.PUT,
                 PROJECTS + "/" + id,
                 owner.token(),
-                Map.of("name", "Cover update", "cover", "/existing.png"));
+                Map.of("name", "Name update", "cover", "/legacy.png"));
         JsonNode unchanged = result(HttpMethod.GET, PROJECTS + "/" + id, owner.token(), null);
         assertEquals("latest", unchanged.path("groupName").asText());
         assertEquals(List.of("latest"), strings(unchanged.path("tags")));
-        assertEquals("/existing.png", unchanged.path("cover").asText());
+        assertEquals("/legacy.png", unchanged.path("cover").asText());
         database.sql("UPDATE p_project SET organization_version=9007199254740991 WHERE id=:id")
                 .bind("id", id)
                 .fetch()
@@ -645,11 +754,14 @@ class PrototypeHubProjectOrganizationIntegrationTest {
     }
 
     private JsonNode create(String token) {
-        return result(
-                HttpMethod.POST,
-                PROJECTS,
-                token,
-                Map.of("name", "Project", "cover", "/legacy.png"));
+        JsonNode created = result(HttpMethod.POST, PROJECTS, token, Map.of("name", "Project"));
+        // 历史外部封面只来自已持久化行，新上传契约不再接受任意地址。
+        database.sql("UPDATE p_project SET cover='/legacy.png' WHERE id=:id")
+                .bind("id", created.path("id").asText())
+                .fetch()
+                .rowsUpdated()
+                .block(TIMEOUT);
+        return result(HttpMethod.GET, PROJECTS + "/" + created.path("id").asText(), token, null);
     }
 
     private JsonNode page(String token, Object body) {

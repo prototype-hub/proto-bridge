@@ -4,6 +4,7 @@ import com.gaiys.proto.prototypehub.enums.ProjectRole;
 import com.gaiys.proto.prototypehub.service.PrototypeDeletionService;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.PrototypeProjectCoverService;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectOrganizationService;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectService;
 import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
@@ -27,6 +28,9 @@ import org.hswebframework.web.authorization.annotation.DeleteAction;
 import org.hswebframework.web.authorization.annotation.QueryAction;
 import org.hswebframework.web.authorization.annotation.Resource;
 import org.hswebframework.web.authorization.annotation.SaveAction;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,6 +39,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -56,6 +61,34 @@ public class PrototypeProjectController {
     private final PrototypeProjectAccessService access;
     private final PrototypeProjectOrganizationService organization;
     private final PrototypeScopeQuery scope;
+    private final PrototypeProjectCoverService covers;
+
+    @PostMapping(value = "/{id}/cover", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @SaveAction
+    @Operation(summary = "上传或替换项目封面", description = "PNG/JPEG，最多5MiB；软删保留，替换或30天到期后清理旧文件")
+    public Mono<ProjectResponse> uploadCover(
+            @PathVariable String id, @RequestPart("file") FilePart file) {
+        return covers.upload(id, file)
+                .then(access.requireProject(id, Action.READ))
+                .flatMap(access::response);
+    }
+
+    @DeleteMapping("/{id}/cover")
+    @SaveAction
+    @Operation(summary = "移除项目封面")
+    public Mono<ProjectResponse> removeCover(@PathVariable String id) {
+        return covers.remove(id)
+                .then(access.requireProject(id, Action.READ))
+                .flatMap(access::response);
+    }
+
+    @GetMapping("/{id}/cover/{imageId}")
+    @QueryAction
+    @Operation(summary = "读取有项目访问权限的封面")
+    public Mono<ResponseEntity<org.springframework.core.io.Resource>> cover(
+            @PathVariable String id, @PathVariable String imageId) {
+        return covers.read(id, imageId);
+    }
 
     @GetMapping("/_types")
     @QueryAction

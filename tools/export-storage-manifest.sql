@@ -49,6 +49,8 @@ SELECT to_regclass(format('%I.%I',current_schema(),:'prototype_hub_review_thread
 SELECT count(*)=6 AS prototype_hub_has_review_images FROM information_schema.columns
  WHERE table_schema=current_schema() AND table_name=:'prototype_hub_review_message_table'
  AND column_name IN ('image_path','image_content_type','image_size','image_sha256','image_width','image_height') \gset
+SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
+ AND table_name=:'prototype_hub_project_table' AND column_name='cover') AS prototype_hub_has_project_cover \gset
 SELECT to_regclass(format('%I.%I',current_schema(),:'prototype_hub_revision_table')) IS NOT NULL
  AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
   AND table_name=:'prototype_hub_version_table' AND column_name='current_revision_id')
@@ -696,8 +698,8 @@ WITH storage_references AS (
 \endif
 \endif
 )
-SELECT json_build_object('format','prototype-hub-storage-references','formatVersion',CASE WHEN :'prototype_hub_has_revision_videos'::boolean THEN 7 WHEN :'prototype_hub_has_usability_parts'::boolean THEN 6 WHEN :'prototype_hub_has_token_packages'::boolean THEN 5 ELSE 4 END,
- 'sourceSchema',CASE WHEN :'prototype_hub_has_revision_videos'::boolean THEN 'immutable-revisions-videos-v1' WHEN :'prototype_hub_has_usability_parts'::boolean THEN 'immutable-revisions-usability-v1' WHEN :'prototype_hub_has_token_packages'::boolean THEN 'immutable-revisions-token-packages-v1' ELSE 'immutable-revisions-materials-v1' END,
+SELECT json_build_object('format','prototype-hub-storage-references','formatVersion',CASE WHEN :'prototype_hub_has_project_cover'::boolean THEN 8 WHEN :'prototype_hub_has_revision_videos'::boolean THEN 7 WHEN :'prototype_hub_has_usability_parts'::boolean THEN 6 WHEN :'prototype_hub_has_token_packages'::boolean THEN 5 ELSE 4 END,
+ 'sourceSchema',CASE WHEN :'prototype_hub_has_project_cover'::boolean THEN 'immutable-revisions-project-covers-v1' WHEN :'prototype_hub_has_revision_videos'::boolean THEN 'immutable-revisions-videos-v1' WHEN :'prototype_hub_has_usability_parts'::boolean THEN 'immutable-revisions-usability-v1' WHEN :'prototype_hub_has_token_packages'::boolean THEN 'immutable-revisions-token-packages-v1' ELSE 'immutable-revisions-materials-v1' END,
  'referencesComplete',(:'prototype_hub_has_receipt_revision'::boolean
   AND :'prototype_hub_has_review_threads'::boolean AND :'prototype_hub_has_review_images'::boolean
   AND :'prototype_hub_has_revision_materials'::boolean
@@ -717,6 +719,7 @@ SELECT json_build_object('format','prototype-hub-storage-references','formatVers
  'pageTraceabilityReferencesChecked',:'prototype_hub_has_page_traceability'::boolean,
  'codeMappingReferencesChecked',:'prototype_hub_has_code_mappings'::boolean,
  'imageReferencesChecked',(:'prototype_hub_has_review_threads'::boolean AND :'prototype_hub_has_review_images'::boolean),
+ 'coverReferencesChecked',true,
  'integrityErrors',(SELECT count(*) FROM integrity_errors),
  'entries',coalesce(json_agg(json_build_object('id',version_id,'projectId',project_id,
  'revisionId',revision_id,'storagePath',storage_path)
@@ -730,6 +733,15 @@ SELECT json_build_object('format','prototype-hub-storage-references','formatVers
    OR image_sha256 IS NOT NULL OR image_width IS NOT NULL OR image_height IS NOT NULL)
 \else
  'imageEntries','[]'::json
+\endif
+ ,
+\if :prototype_hub_has_project_cover
+ 'coverEntries',(SELECT coalesce(json_agg(json_build_object('projectId',id,
+  'storagePath','projects/' || id || '/review-images/' || substring(cover FROM length('/prototype-hub/projects/' || id || '/cover/')+1) || '/image')
+  ORDER BY id),'[]'::json) FROM :"prototype_hub_project_table"
+  WHERE cover ~ ('^/prototype-hub/projects/' || id || '/cover/[A-Za-z0-9_-]{43}$'))
+\else
+ 'coverEntries','[]'::json
 \endif
  ,
 \if :prototype_hub_has_revision_materials

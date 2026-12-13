@@ -1315,6 +1315,7 @@ class PrototypeHubCapacityIntegrationTest {
                 revisions.getRepository(),
                 versions.getRepository(),
                 null,
+                projects.getRepository(),
                 null,
                 null,
                 videoRows) {

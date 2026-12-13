@@ -682,9 +682,29 @@ public class PrototypeRetentionService {
                                                         .execute())
                                         .then(reviewThreads.purgeProject(id))
                                         .then(review.purgeProject(id))
+                                        .then(purgeProjectCover(id))
                                         .then(deleteProjectWhenFilesClean(id)))
                 .defaultIfEmpty(false)
                 .as(transactions::transactional);
+    }
+
+    /** 到期项目在文件清理完成前继续占额；先入队并清空引用，下一轮才能释放根。 */
+    Mono<Void> purgeProjectCover(String id) {
+        return projects.findById(id)
+                .flatMap(
+                        project -> {
+                            String path =
+                                    PrototypeProjectCoverService.storagePath(
+                                            id, project.getCover());
+                            if (path == null) return Mono.empty();
+                            return cleanup.enqueueReviewImage(id, null, path)
+                                    .then(
+                                            projects.createUpdate()
+                                                    .setNull(PrototypeProjectEntity::getCover)
+                                                    .where(PrototypeProjectEntity::getId, id)
+                                                    .execute())
+                                    .then();
+                        });
     }
 
     /** 先提交清理图及队列；文件删除成功前保留到期根占额，下一轮才释放名额。 */

@@ -1400,6 +1400,7 @@ class PrototypeHubRevisionIntegrationTest {
                 revisions.getRepository(),
                 versions.getRepository(),
                 null,
+                projects.getRepository(),
                 null,
                 null,
                 videoRows) {
@@ -1725,8 +1726,11 @@ class PrototypeHubRevisionIntegrationTest {
         JsonNode exported = storageExport(null);
         assertTrue(exported.path("referencesComplete").asBoolean());
         assertTrue(exported.path("receiptReferencesChecked").asBoolean());
-        assertEquals(7, exported.path("formatVersion").asInt());
-        assertEquals("immutable-revisions-videos-v1", exported.path("sourceSchema").asText());
+        assertEquals(8, exported.path("formatVersion").asInt());
+        assertEquals(
+                "immutable-revisions-project-covers-v1", exported.path("sourceSchema").asText());
+        assertTrue(exported.path("coverReferencesChecked").asBoolean());
+        assertTrue(exported.path("coverEntries").isArray());
         assertTrue(exported.path("imageReferencesChecked").asBoolean());
         assertTrue(exported.path("materialReferencesChecked").asBoolean());
         assertTrue(exported.path("tokenPackageReferencesChecked").asBoolean());

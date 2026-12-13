@@ -74,8 +74,11 @@ def main():
                          and manifest.get('materialReferencesChecked') is True
                          and manifest.get('tokenPackageReferencesChecked') is True
                          and manifest.get('usabilityReferencesChecked') is True
-                         and manifest.get('videoReferencesChecked') is True))
+                         and manifest.get('videoReferencesChecked') is True)
+                     or (manifest.get('formatVersion') == 8 and manifest.get('sourceSchema') == 'immutable-revisions-project-covers-v1'
+                         and manifest.get('materialReferencesChecked') is True))
                 and manifest.get('imageReferencesChecked') is True
+                and manifest.get('coverReferencesChecked') is True
                 and manifest.get('referencesComplete') is True
                 and manifest.get('receiptReferencesChecked') is True
                 and type(manifest.get('integrityErrors')) is int
@@ -86,34 +89,40 @@ def main():
     image_rows = manifest.get('imageEntries', []) if isinstance(manifest, dict) else []
     if not isinstance(image_rows, list):
         parser.error('Image reference entries must be an array')
-    if isinstance(manifest, dict) and manifest.get('formatVersion') in (3, 4, 5, 6, 7) and 'imageEntries' not in manifest:
+    if isinstance(manifest, dict) and manifest.get('formatVersion') in (3, 4, 5, 6, 7, 8) and 'imageEntries' not in manifest:
         parser.error('Version 3 requires image reference entries')
-    images_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (3, 4, 5, 6, 7)
-                      and manifest.get('imageReferencesChecked') is True)
+    images_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (3, 4, 5, 6, 7, 8)
+                      and manifest.get('imageReferencesChecked') is True
+                      and manifest.get('coverReferencesChecked') is True)
+    cover_rows = manifest.get('coverEntries', []) if isinstance(manifest, dict) else []
+    if not isinstance(cover_rows, list):
+        parser.error('Project cover reference entries must be an array')
+    if isinstance(manifest, dict) and manifest.get('coverReferencesChecked') is True and 'coverEntries' not in manifest:
+        parser.error('Checked project covers require reference entries')
     material_rows = manifest.get('materialEntries', []) if isinstance(manifest, dict) else []
-    materials_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (4, 5, 6, 7)
+    materials_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (4, 5, 6, 7, 8)
                          and manifest.get('materialReferencesChecked') is True)
     if not isinstance(material_rows, list):
         parser.error('Material reference entries must be an array')
-    if isinstance(manifest, dict) and manifest.get('formatVersion') in (4, 5, 6, 7) and 'materialEntries' not in manifest:
+    if isinstance(manifest, dict) and manifest.get('formatVersion') in (4, 5, 6, 7, 8) and 'materialEntries' not in manifest:
         parser.error('Version 4 requires material reference entries')
     if args.delete_unreferenced and not materials_checked and any((root / 'projects').glob('*/materials/*')):
         parser.error('Private material directories require a complete version 4 material reference export')
     token_rows = manifest.get('tokenPackageEntries', []) if isinstance(manifest, dict) else []
-    tokens_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (5, 6, 7)
+    tokens_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (5, 6, 7, 8)
                       and manifest.get('tokenPackageReferencesChecked') is True)
     if not isinstance(token_rows, list):
         parser.error('Token package entries must be an array')
-    if isinstance(manifest, dict) and manifest.get('formatVersion') in (5, 6, 7) and 'tokenPackageEntries' not in manifest:
+    if isinstance(manifest, dict) and manifest.get('formatVersion') in (5, 6, 7, 8) and 'tokenPackageEntries' not in manifest:
         parser.error('Version 5 requires token package reference entries')
     if args.delete_unreferenced and not tokens_checked and any((root / 'projects').glob('*/design-token-packages/*')):
         parser.error('Token package directories require a complete version 5 token package reference export')
     video_rows = manifest.get('videoEntries', []) if isinstance(manifest, dict) else []
-    videos_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') == 7
+    videos_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (7, 8)
                       and manifest.get('videoReferencesChecked') is True)
     if not isinstance(video_rows, list):
         parser.error('Video file entries must be an array')
-    if isinstance(manifest, dict) and manifest.get('formatVersion') == 7 and 'videoEntries' not in manifest:
+    if isinstance(manifest, dict) and manifest.get('formatVersion') in (7, 8) and 'videoEntries' not in manifest:
         parser.error('Version 7 requires video and caption file reference entries')
     if args.delete_unreferenced and not videos_checked and any((root / 'projects').glob('*/videos/*')):
         parser.error('Video file directories require a complete version 7 video reference export')
@@ -189,6 +198,25 @@ def main():
                     checksum.update(block)
             if checksum.hexdigest() != digest:
                 findings.append(dict(kind='image-hash-mismatch', **identity))
+    # Project covers share the private image uploader; include soft-deleted project roots.
+    for row in cover_rows:
+        if not isinstance(row, dict):
+            parser.error('Invalid project cover reference')
+        project, storage = row.get('projectId'), row.get('storagePath')
+        if (not isinstance(project, str) or not re.fullmatch('[A-Za-z0-9_-]{1,128}', project)
+                or not isinstance(storage, str) or not re.fullmatch(
+                    r'projects/' + re.escape(project) + r'/review-images/[A-Za-z0-9_-]{43}/image', storage)):
+            parser.error('Invalid project cover storage boundary')
+        path = root / storage
+        if path.parent in referenced_images:
+            parser.error('Duplicate private image reference in manifest')
+        referenced_images.add(path.parent)
+        if any(part.is_symlink() for part in (path, path.parent, path.parent.parent, path.parent.parent.parent)):
+            parser.error('Symlink in project cover boundary')
+        if not path.is_file():
+            findings.append({'kind': 'missing-project-cover', 'projectId': project})
+        elif not 0 < path.stat().st_size <= 5 * 1024 * 1024:
+            findings.append({'kind': 'invalid-project-cover-size', 'projectId': project})
     referenced_materials = set()
     material_ids = set()
     prototype_revisions = set()

@@ -166,13 +166,17 @@ EasyORM 为 `p_project/p_version` 增补可空的 `deleted_time`；null 表示�
 
 后台复用 `prototype-hub.cleanup.interval-ms` 调度（默认 30000 毫秒），有界处理到期记录及文件队列。扫描游标随安装记录持久化，每批先推进游标再释放安装锁并处理目标，损坏或持续失败的记录不会长期挡住后续到期项；到末尾后重新扫描。到期版本在项目→版本锁内重新确认状态、期限，事务内登记每个当前/历史快照的 `expired-snapshot` 任务，再删除相关会话、分享、创建回执、修订和逻辑版本；任何数据库失败全部回滚。父项目只有在所有原始子版本行均已清理后才删除成员、剩余会话、分享、项目回执和项目自身；活动或较新软删子版本保护父项目，不提前级联删除。资源和回执永久清理后原创建键的去重保证终止，后续请求经当前权限和容量检查可能产生新 ID，旧 ID 不复活。
 
-文件删除在数据库提交后由持久化的 `p_file_cleanup` 队列执行，每次最多 50 条并沿用失败退避。`expired-snapshot` 和失败上传的 `upload-candidate` 仅可删除无任何原始版本/修订引用的规范快照目录；`review-image`仅可删除无任何原始消息image_path引用的规范单图目录，内部消息和软删保留引用同样受保护。引用保护包含软删行和旧路径别名，不增加活动过滤，不递归删除项目根目录，不涉及封面、头像或品牌图片。失败、取消或重启保留待办任务，文件已不存在视为幂等成功；因此到期后磁盘回收可能延迟。旧 `project/version` 及未知来源任务继续保留并退避，不猜测历史意图。永久清理不可通过回收站撤销，只有经过验证的同窗口数据库与文件备份可用于恢复；已清理的文件无法凭数据库重新生成。
+文件删除在数据库提交后由持久化的 `p_file_cleanup` 队列执行，每次最多 50 条并沿用失败退避。`expired-snapshot` 和失败上传的 `upload-candidate` 仅可删除无任何原始版本/修订引用的规范快照目录；`review-image`仅可删除无任何原始消息image_path或项目cover引用的规范单图目录，内部消息、软删项目封面和软删保留引用同样受保护。引用保护包含软删行和旧路径别名，不增加活动过滤，不递归删除项目根目录，不涉及外部旧封面、头像或品牌图片。失败、取消或重启保留待办任务，文件已不存在视为幂等成功；因此到期后磁盘回收可能延迟。旧 `project/version` 及未知来源任务继续保留并退避，不猜测历史意图。永久清理不可通过回收站撤销，只有经过验证的同窗口数据库与文件备份可用于恢复；已清理的文件无法凭数据库重新生成。
 
 升级先停止所有旧应用写入节点及可能清理文件的后台进程，取得同窗口联合备份，在独立恢复副本验证期限、活动占用、删除状态、引用保护、清理队列及访问阻断，再配套切换前后端。旧版无限期保留与新版 30 天清理节点不能混跑；升级即可能清理已到期墓碑。也不能混跑忽略 `deleted_time` 的更旧后端；仅回退旧 JAR 可能重新开放已删除对象，须从同一时点数据库与文件备份验证恢复。
 
 存储核验先停写后导出完整引用：`psql -X -qAt -v ON_ERROR_STOP=1 -f tools/export-storage-manifest.sql > references.json`，再运行 `python3 tools/audit-storage.py --root /path/to/snapshot --manifest references.json`。导出包括活动与已删除版本、全部历史修订及未迁移旧投影，校验项目/版本/修订/分享、成员的父项目、内部会话的项目/版本及显式修订、非空创建回执修订的实际资源关联（version、thread或message→thread），以及所有public/internal消息图片的完整元数据和父线程/项目/版本/修订关联；创建回执没有修订的旧请求与项目请求不按猜测类型修复。导出不按 30 天期限过滤，仍持久化的到期引用也必须保护，只有数据库事务真正删掉引用后目录才可能回收。`preflight-db.sql` 另输出活动/软删计数，`snapshot-db.sql` 输出删除状态和完整文件清理队列的摘要，恢复时必须核对，不能只比较 ID 或行数。
 
 资料图兼容format4；当前完整清单使用format=prototype-hub-storage-references、formatVersion=5、sourceSchema=immutable-revisions-token-packages-v1，同时具有 `referencesComplete=true`、`receiptReferencesChecked=true`、`imageReferencesChecked=true`、`materialReferencesChecked=true` 和 `integrityErrors=0`。原修订entries、评审imageEntries保持原形，新增materialEntries `{projectId,versionId,revisionId,materialId,materialType,storagePath,size,sha256}`，不导出来源、正文或凭据。旧数组、v2、current-only及缺关联检查的清单仅供检查；v3仅适用于尚无私有资料目录的旧快照，有materials目录时拒绝旧清单修复。审计先验证全部数据库关联、规范边界、字节数和SHA-256，缺失、损坏、重复引用或符号链接阻止所有删除。完整v4显式修复仅删除无任何持久引用的版本、评审图片或私有资料候选目录。离线修复必须提供 `--offline --confirm /path/to/snapshot` 并先在联合备份的隔离副本审核；不要手改完整性标志，软删目录仍属于被引用数据。
+
+项目上传封面复用 `projects/<project>/review-images/<random>/image` 的私有图片目录，`p_project.cover` 保存含服务端随机ID的认证读取路径，不新增表或列。新封面读写均验证当前项目权限；读时有界检查实际PNG/JPEG。替换/移除在同一事务登记旧文件清理；软删保留，到期清理先清空引用并排队，文件清理成功后才释放项目根容量。历史外部URL原值保留，不会被当作磁盘路径删除。联合备份必须包含这些项目图片目录。
+
+存在项目cover列时，引用导出使用 `formatVersion=8`、`sourceSchema=immutable-revisions-project-covers-v1`，旧工具因不识别版本而拒绝删除；新版另含 `coverReferencesChecked=true` 和 `coverEntries:[{projectId,storagePath}]`，包括活动、归档和软删项目的本地封面；外部URL不导出为文件。离线审计核验封面规范路径、文件存在、5MiB范围、重复引用及符号链接，并将目录纳入保留集合。缺少封面检查标志的旧清单不得用于任何自动修复，必须重新从同窗口数据库快照导出；封面原文件没有独立持久摘要，不声称具备与评审图片相同的数据库SHA-256核验。
 
 ## 固定修订私有资料数据
 

@@ -42,7 +42,29 @@ class StorageAuditTest(unittest.TestCase):
         return {'format': 'prototype-hub-storage-references', 'formatVersion': 3,
                 'sourceSchema': 'immutable-revisions-review-images-v1', 'referencesComplete': True,
                 'receiptReferencesChecked': True, 'imageReferencesChecked': True,
+                'coverReferencesChecked': True, 'coverEntries': [],
                 'integrityErrors': errors, 'entries': entries, 'imageEntries': []}
+
+    def test_project_cover_is_retained_and_stale_exports_cannot_delete_private_images(self):
+        path = self.root / ('projects/project/review-images/' + 'c' * 43 + '/image')
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'project cover')
+        manifest = dict(self.complete(self.entries(('r1', 'r2'))), formatVersion=8,
+                        sourceSchema='immutable-revisions-project-covers-v1',
+                        materialReferencesChecked=True, materialEntries=[],
+                        tokenPackageEntries=[], videoEntries=[])
+        manifest['coverEntries'] = [{'projectId': 'project', 'storagePath': path.relative_to(self.root).as_posix()}]
+        stale = dict(manifest)
+        del stale['coverReferencesChecked']
+        self.assertEqual(2, self.run_audit(stale, repair=True).returncode)
+        self.assertTrue(path.exists())
+        self.assertEqual(2, self.run_audit(dict(manifest, formatVersion=7), repair=True).returncode)
+        self.assertTrue(path.exists())
+        self.assertEqual(0, self.run_audit(manifest, repair=True).returncode)
+        self.assertTrue(path.exists())
+        manifest['coverEntries'][0]['projectId'] = 'other-project'
+        self.assertEqual(2, self.run_audit(manifest, repair=True).returncode)
+        self.assertTrue(path.exists())
 
     def test_new_private_materials_require_checked_export_and_preserve_exact_payload(self):
         directory = self.root / 'projects/project/materials/material'
