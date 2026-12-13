@@ -378,7 +378,7 @@ public class PrototypeReviewImageService {
         }
     }
 
-    /** 响应资源可为线程或消息；只有实际持久化的图片消息标识决定本次候选文件归属。 */
+    /** 响应可为项目、线程或消息；只有实际持久化的图片标识决定本次候选文件归属。 */
     public record Stored<T>(T response, String imageMessageId) {}
 
     private record Outcome(int status, boolean owned) {}

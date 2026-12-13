@@ -2,6 +2,7 @@ package com.gaiys.proto.prototypehub.service;
 
 import com.gaiys.proto.prototypehub.entity.FileCleanupEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeDesignTokenPackageEntity;
+import com.gaiys.proto.prototypehub.entity.PrototypeProjectEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeReviewMessageEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeRevisionEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeRevisionMaterialEntity;
@@ -28,6 +29,7 @@ public class FileCleanupService extends GenericReactiveCrudService<FileCleanupEn
     private final ReactiveRepository<PrototypeRevisionEntity, String> revisions;
     private final ReactiveRepository<PrototypeVersionEntity, String> versions;
     private final ReactiveRepository<PrototypeReviewMessageEntity, String> messages;
+    private final ReactiveRepository<PrototypeProjectEntity, String> projects;
 
     private final ReactiveRepository<PrototypeRevisionMaterialEntity, String> materials;
     private final ReactiveRepository<PrototypeDesignTokenPackageEntity, String> tokenPackages;
@@ -67,7 +69,7 @@ public class FileCleanupService extends GenericReactiveCrudService<FileCleanupEn
                 .switchIfEmpty(Mono.defer(() -> insert(task).thenReturn(task)));
     }
 
-    /** 永久删除消息时与元数据删除同事务登记；候选回滚的物理删除失败也复用此队列。 */
+    /** 永久移除评审图片或项目封面引用时同事务登记；候选回滚的删除失败也复用此队列。 */
     public Mono<Void> enqueueReviewImage(String project, String version, String path) {
         String canonical = SafePaths.canonicalReviewImagePath(project, path);
         FileCleanupEntity task = new FileCleanupEntity();
@@ -77,7 +79,7 @@ public class FileCleanupService extends GenericReactiveCrudService<FileCleanupEn
                                 PrototypeCreationReceiptService.sha256()
                                         .digest(canonical.getBytes(StandardCharsets.UTF_8))));
         task.setProjectId(SafePaths.id(project));
-        task.setVersionId(SafePaths.id(version));
+        task.setVersionId(version == null ? null : SafePaths.id(version));
         task.setResourceType("review-image");
         task.setStoragePath(canonical);
         task.setCreateTime(System.currentTimeMillis());
@@ -261,7 +263,15 @@ public class FileCleanupService extends GenericReactiveCrudService<FileCleanupEn
                             if ("review-image".equals(task.getResourceType())) {
                                 SafePaths.canonicalReviewImagePath(
                                         task.getProjectId(), task.getStoragePath());
-                                // 包括软删资源在内的消息仍是保留引用；上传目录永久随机且不复用。
+                                String imageId =
+                                        Path.of(task.getStoragePath())
+                                                .getParent()
+                                                .getFileName()
+                                                .toString();
+                                String cover =
+                                        PrototypeProjectCoverService.url(
+                                                task.getProjectId(), imageId);
+                                // 包括软删项目封面及消息在内的引用均须保留；上传目录永久随机且不复用。
                                 return messages.createQuery()
                                         .where(
                                                 PrototypeReviewMessageEntity::getImagePath,
@@ -270,6 +280,17 @@ public class FileCleanupService extends GenericReactiveCrudService<FileCleanupEn
                                         .flatMap(
                                                 count ->
                                                         count > 0
+                                                                ? Mono.just(true)
+                                                                : projects.createQuery()
+                                                                        .where(
+                                                                                PrototypeProjectEntity
+                                                                                        ::getCover,
+                                                                                cover)
+                                                                        .count()
+                                                                        .map(covers -> covers > 0))
+                                        .flatMap(
+                                                referenced ->
+                                                        referenced
                                                                 ? Mono.error(
                                                                         new IllegalStateException(
                                                                                 "Referenced review image"))

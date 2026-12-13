@@ -62,6 +62,14 @@ API 文档由运行实例的 `/v3/api-docs`、`/swagger-ui.html` 提供，是否
 
 访客保障等级和全局搜索来源 `type` 仍为独立来源上下文，不参与行字段分组，也不跨来源合并结果。成员查询历史复用已有用户设置，公开分享不读写成员历史。
 
+## Project covers
+
+`POST /prototype-hub/projects/{id}/cover` accepts multipart `file` and returns `ProjectResponse`; `DELETE` at the same path removes the cover and returns the same response. Both require project save + current EDIT. Actual PNG/JPEG only, at most 5 MiB, at most 16384 pixels per side and 16 megapixels; SVG and browser filename/MIME claims are not trusted. Metadata create/update no longer accepts a new nonblank `cover` URL. An omitted/null/blank field preserves the stored cover; an unchanged persisted legacy URL remains accepted. Existing creation receipt replays retain their original fingerprint.
+
+The response `cover` is a private relative `GET /prototype-hub/projects/{id}/cover/{imageId}` URL. This GET requires project query + current READ and serves only the project's current cover with `private, no-store`; load it through the authenticated API client. Legacy external URLs remain ordinary external images. New project clients create metadata before uploading and retain the created project ID when retrying a failed cover upload.
+
+Replacement/removal queues the old owned image in the same database transaction. Soft deletion retains the cover throughout the existing 30-day retention period. Permanent cleanup first queues and clears its reference; the retained project root still consumes capacity until every queued file is deleted. External legacy addresses are never physical deletion targets.
+
 ## Project organization and private favorites
 
 Project responses retain existing fields and add `groupName` (empty when unset), `tags` (deterministic name order), `archivedTime` (nullable Unix milliseconds), `organizationVersion`, `favorite` and `favoriteVersion`. Private fields always describe the current account, including ADMIN. List pages are enriched with bounded relation queries; published array GET stays an array containing all nondeleted projects.
@@ -78,7 +86,7 @@ Options use page index0..10000 and size1..100. Shared group names have at most64
 
 Each mutation uses its original printable ASCII1..128 `clientRequestId`. A retry must keep its original normalized payload, expectedVersion and key. Current identity/action/project access is rechecked before replay; identical original requests return the current state without restoring obsolete labels/archive/favorite values. A reused key with different content or a new stale CAS request returns409. Do not generate a fresh key or automatically retry an unknown write. Favorite=false rows preserve their independent version; personal writes do not alter project updatedAt or shared organizationVersion.
 
-Archive is organization only: existing reads, edits, previews, shares, feedback, statistics and retained-root quota remain unchanged. Soft deletion/recovery preserves organization and favorites; permanent project/account cleanup removes applicable relations. Cover continues using existing `ProjectRequest.cover`; the backend never fetches that URL.
+Archive is organization only: existing reads, edits, previews, shares, feedback, statistics and retained-root quota remain unchanged. Soft deletion/recovery preserves organization and favorites; permanent project/account cleanup removes applicable relations. Project covers use the upload contract above; existing external cover URLs remain readable but the backend never fetches them.
 
 ## 固定修订资料与人工来源
 

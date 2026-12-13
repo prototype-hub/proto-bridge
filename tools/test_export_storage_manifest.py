@@ -69,6 +69,15 @@ class StorageExportPostgresTest(unittest.TestCase):
     def export(self, mutation=''):
         return json.loads(self.script('export-storage-manifest.sql', mutation))
 
+    def test_project_covers_export_private_images_but_never_external_legacy_urls(self):
+        self.sql(self.prefix() + "ALTER TABLE p_project ADD COLUMN cover text;")
+        manifest = self.export("UPDATE p_project SET cover='/prototype-hub/projects/project/cover/" + 'c' * 43 + "';")
+        self.assertEqual(8, manifest['formatVersion'])
+        self.assertEqual('immutable-revisions-project-covers-v1', manifest['sourceSchema'])
+        self.assertTrue(manifest['coverReferencesChecked'])
+        self.assertEqual([{'projectId': 'project', 'storagePath': 'projects/project/review-images/' + 'c' * 43 + '/image'}], manifest['coverEntries'])
+        self.assertEqual([], self.export("UPDATE p_project SET cover='https://example.com/legacy.png';")['coverEntries'])
+
     def create_videos(self):
         self.sql(self.prefix() + """
           ALTER TABLE p_share ADD COLUMN token text;
@@ -787,7 +796,9 @@ class StorageExportPostgresTest(unittest.TestCase):
     def test_organization_graph_checks_retained_false_preferences_without_exporting_labels_or_urls(self):
         self.create_organization()
         manifest = self.export()
-        self.assertEqual(4, manifest['formatVersion'])
+        self.assertEqual(8, manifest['formatVersion'])
+        self.assertEqual('immutable-revisions-project-covers-v1', manifest['sourceSchema'])
+        self.assertEqual([], manifest['coverEntries'])
         self.assertTrue(manifest['organizationReferencesChecked'])
         self.assertTrue(manifest['referencesComplete'])
         self.assertEqual(0, manifest['integrityErrors'])

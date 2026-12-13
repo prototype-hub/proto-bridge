@@ -129,6 +129,7 @@ public class PrototypeProjectService
 
     private Mono<PrototypeProjectEntity> createWithinCapacity(
             ProjectRequest input, String actor, PrototypeCreationReceiptService.Request request) {
+        PrototypeProjectCoverService.validateRequest(input.cover(), null);
         return requireCapacity()
                 .then(
                         Mono.defer(
@@ -184,6 +185,8 @@ public class PrototypeProjectService
                                                     PrototypeContentCatalog.canonical(
                                                             project.getProjectType())))
                                 throw PrototypeContentCatalog.invalid();
+                            PrototypeProjectCoverService.validateRequest(
+                                    input.cover(), project.getCover());
                             apply(project, input, actor);
                             return updateById(id, project).thenReturn(project);
                         })
@@ -193,7 +196,6 @@ public class PrototypeProjectService
     private static void apply(PrototypeProjectEntity project, ProjectRequest input, String actor) {
         project.setName(input.name().trim());
         project.setDescription(input.description());
-        project.setCover(input.cover());
         project.setModifierId(actor);
         project.setModifyTime(System.currentTimeMillis());
     }
