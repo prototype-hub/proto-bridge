@@ -90,7 +90,8 @@ class PrototypeDeliveryDocumentServiceTest {
             var query = mock(ReactiveQuery.class, RETURNS_SELF);
             when(f.descriptions.createQuery()).thenReturn(query);
             var first = description("old text");
-            var changed = description("new text");
+            // 复核只比对来源指纹，变化后的来源即便已超过正文预算也应返回来源冲突。
+            var changed = description("界".repeat(20001));
             when(query.fetch()).thenReturn(Flux.just(first), Flux.just(changed));
             var input = input();
             var ref = new DeliveryDocumentRequests.SourceRef();

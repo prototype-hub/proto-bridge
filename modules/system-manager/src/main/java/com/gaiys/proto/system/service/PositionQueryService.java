@@ -85,7 +85,10 @@ public class PositionQueryService {
                     }
                     Set<String> nonNullNames = new HashSet<>(ids);
                     // 缺失关联、根职位的空 parentId 均按显示字段 NULL 处理。
-                    return positionReferences()
+                    return positions
+                            .createQuery()
+                            .select("id", organization ? "orgId" : "parentId")
+                            .fetch()
                             .filter(
                                     row ->
                                             !nonNullNames.contains(
@@ -148,7 +151,10 @@ public class PositionQueryService {
         }
         Set<String> matchingRoles = new HashSet<>(roleIds);
         // 多角色的否定条件是“不含匹配角色”，因此也包含未分配角色的职位。
-        return positionReferences()
+        return positions
+                .createQuery()
+                .select(PositionEntity::getId, PositionEntity::getRoles)
+                .fetch()
                 .filter(
                         row ->
                                 row.getRoles() != null
@@ -161,10 +167,6 @@ public class PositionQueryService {
                 .collectList()
                 .doOnNext(ids -> rewrite(term, "id", ids, exclude))
                 .then();
-    }
-
-    private Flux<PositionEntity> positionReferences() {
-        return positions.createQuery().select("id", "orgId", "parentId", "roles").fetch();
     }
 
     private void rewrite(Term term, String column, List<String> ids, boolean exclude) {

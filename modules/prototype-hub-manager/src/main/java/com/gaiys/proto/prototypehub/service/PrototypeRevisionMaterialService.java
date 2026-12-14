@@ -800,6 +800,12 @@ public class PrototypeRevisionMaterialService {
     private Mono<Void> purge(String field, String id) {
         return materials
                 .createQuery()
+                .select(
+                        PrototypeRevisionMaterialEntity::getId,
+                        PrototypeRevisionMaterialEntity::getProjectId,
+                        PrototypeRevisionMaterialEntity::getVersionId,
+                        PrototypeRevisionMaterialEntity::getMaterialType,
+                        PrototypeRevisionMaterialEntity::getStoragePath)
                 .where(field, id)
                 .paging(0, 100)
                 .fetch()

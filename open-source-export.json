@@ -19,6 +19,13 @@
     "docker-compose.yml",
     "doc/SOURCE_PROVENANCE.md",
     "doc/DEPENDENCY_BASELINE.md",
+    "doc/public/API.md",
+    "doc/public/CONFIGURATION.md",
+    "doc/public/DATA.md",
+    "doc/public/DEVELOPMENT.md",
+    "doc/public/LOGGING.md",
+    "doc/public/OPERATIONS.md",
+    "doc/public/RELEASE.md",
     "bootstrap/Dockerfile",
     "bootstrap/docker-entrypoint.sh",
     "bootstrap/pom.xml",
@@ -31,16 +38,17 @@
   "directories": [
     ".mvn",
     "bootstrap/src",
-    "modules",
-    "components",
+    "modules/system-manager",
+    "modules/notification-manager",
+    "modules/prototype-hub-manager",
+    "components/logging-component",
     "tools",
-    "third-party",
-    "doc/public"
+    "third-party"
   ],
   "exclude": [
     "**/.DS_Store",
     "**/__pycache__/**",
-    "modules/prototype-design-manager/**"
+    "**/AGENTS.md"
   ],
   "sourceExtensions": [
     ".java",

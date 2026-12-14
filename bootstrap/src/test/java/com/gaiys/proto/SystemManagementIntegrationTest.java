@@ -605,7 +605,7 @@ class SystemManagementIntegrationTest {
                                 org,
                                 "Filtered-" + marker + "-1",
                                 parent,
-                                List.of(Map.of("id", firstRole)))
+                                List.of(Map.of("id", firstRole), Map.of("id", secondRole)))
                         .path("id")
                         .asText();
         String second =
@@ -659,6 +659,8 @@ class SystemManagementIntegrationTest {
         assertEquals(
                 Set.of(root),
                 pageUserIds(queryPositions(scope, condition("parentName", "isnull", ""))));
+        assertEquals(
+                Set.of(), pageUserIds(queryPositions(scope, condition("orgName", "isnull", ""))));
         assertEquals(
                 Set.of(first, second),
                 pageUserIds(queryPositions(scope, condition("parentName", "notnull", ""))));
@@ -889,6 +891,27 @@ class SystemManagementIntegrationTest {
         assertEquals(
                 "Same organization edit",
                 call("GET", "/position/" + position, admin, null, 200).path("name").asText());
+    }
+
+    @Test
+    void roleBatchRollsBackEarlierRenamesAndBindingsWhenALaterRowFails() {
+        String role = key(), user = createUser("u-" + key()).path("id").asText();
+        call("POST", "/role", admin, Map.of("id", role, "name", "Before"), 200);
+        call("POST", "/role/" + role + "/users/_bind", admin, List.of(user), 200);
+        var rename = Map.of("id", role, "name", "After");
+        var invalid = Map.of("id", key(), "name", "Invalid", "groupId", key());
+        call("PATCH", "/role", admin, List.of(rename, invalid), 404);
+        assertEquals(
+                "Before", call("GET", "/role/" + role, admin, null, 200).path("name").asText());
+        assertEquals(
+                "Before",
+                call("GET", "/user/detail/" + user, admin, null, 200)
+                        .path("roleList")
+                        .get(0)
+                        .path("name")
+                        .asText());
+        call("PATCH", "/role", admin, List.of(rename, Map.of("id", key(), "name", "New")), 200);
+        assertEquals("After", call("GET", "/role/" + role, admin, null, 200).path("name").asText());
     }
 
     @Test

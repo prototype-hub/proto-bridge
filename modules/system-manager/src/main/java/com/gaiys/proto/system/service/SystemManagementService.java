@@ -38,6 +38,7 @@ import org.hswebframework.web.system.authorization.defaults.service.DefaultReact
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -55,6 +56,7 @@ public class SystemManagementService {
     private final ObjectMapper mapper;
     private final PasswordValidator passwords;
     private final BuiltInAdministratorService administrators;
+    private final TransactionalOperator transactions;
 
     public Mono<DimensionEntity> dimension(String type, String id) {
         return dimensions
@@ -70,6 +72,10 @@ public class SystemManagementService {
         value.put("description", Objects.toString(d.getDescribe(), ""));
         value.putAll(d.getProperties() == null ? Map.of() : d.getProperties());
         return value;
+    }
+
+    public Mono<Void> saveRoles(Flux<Map<String, Object>> input) {
+        return input.concatMap(row -> saveRole(row, false)).then().as(transactions::transactional);
     }
 
     @Transactional

@@ -578,6 +578,11 @@ public class PrototypeDesignTokenPackageService {
     /** 父资源永久清理的事务内分批删引用并登记文件队列；软删不进入此入口。 */
     private Mono<Void> purge(String field, String id) {
         return packages.createQuery()
+                .select(
+                        PrototypeDesignTokenPackageEntity::getId,
+                        PrototypeDesignTokenPackageEntity::getProjectId,
+                        PrototypeDesignTokenPackageEntity::getVersionId,
+                        PrototypeDesignTokenPackageEntity::getStoragePath)
                 .where(field, id)
                 .paging(0, 100)
                 .fetch()

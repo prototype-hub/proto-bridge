@@ -340,26 +340,29 @@ public class PrototypeDeliveryDocumentService {
         return work.call(
                 () -> {
                     var pages = new ArrayList<DeliveryDocumentResponse.Page>();
-                    for (var source : loaded.pages())
-                        pages.add(
+                    long bytes =
+                            DeliveryDocumentRequests.bytes(input.getTitle())
+                                    + DeliveryDocumentRequests.bytes(input.getIntroduction());
+                    for (var source : loaded.pages()) {
+                        var page =
                                 renderer.page(
                                         loaded.project(),
                                         loaded.version(),
                                         loaded.revision(),
                                         input.getLocale(),
                                         source,
-                                        export));
-                    var response =
-                            new DeliveryDocumentResponse(
-                                    loaded.project(),
-                                    loaded.version(),
-                                    loaded.revision(),
-                                    input.getLocale(),
-                                    input.getTitle(),
-                                    input.getIntroduction(),
-                                    pages);
-                    renderer.checkTextBudget(response);
-                    return response;
+                                        export);
+                        bytes = renderer.addPageBytes(bytes, page);
+                        pages.add(page);
+                    }
+                    return new DeliveryDocumentResponse(
+                            loaded.project(),
+                            loaded.version(),
+                            loaded.revision(),
+                            input.getLocale(),
+                            input.getTitle(),
+                            input.getIntroduction(),
+                            pages);
                 });
     }
 
@@ -371,17 +374,22 @@ public class PrototypeDeliveryDocumentService {
             DeliveryDocumentResponse expected) {
         // 文件读取/压缩不持数据库锁；完成后重新读取来源与当前身份，过期来源不产生部分下载。
         return load(user, version, revision, input)
-                .flatMap(loaded -> project(loaded, input, false))
-                .flatMap(
-                        actual -> {
-                            for (int n = 0; n < actual.pages().size(); n++)
-                                if (!actual.pages()
-                                        .get(n)
-                                        .sourceFingerprint()
-                                        .equals(expected.pages().get(n).sourceFingerprint()))
-                                    return Mono.error(DeliveryDocumentRequests.changed());
-                            return authorize(user, version).then();
-                        });
+                .flatMap(loaded -> work.run(() -> verifySources(loaded, expected)))
+                .then(Mono.defer(() -> authorize(user, version).then()));
+    }
+
+    private void verifySources(Loaded loaded, DeliveryDocumentResponse expected) throws Exception {
+        for (int n = 0; n < loaded.pages().size(); n++) {
+            String fingerprint =
+                    renderer.fingerprint(
+                            loaded.project(),
+                            loaded.version(),
+                            loaded.revision(),
+                            expected.locale(),
+                            loaded.pages().get(n));
+            if (!fingerprint.equals(expected.pages().get(n).sourceFingerprint()))
+                throw DeliveryDocumentRequests.changed();
+        }
     }
 
     private Mono<Map<String, byte[]>> imageBytes(Loaded loaded) {

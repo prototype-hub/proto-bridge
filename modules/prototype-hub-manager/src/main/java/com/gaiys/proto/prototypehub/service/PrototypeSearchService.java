@@ -22,6 +22,7 @@ import java.util.Map;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
+import org.hswebframework.ezorm.core.param.Term;
 import org.hswebframework.web.api.crud.entity.PagerResult;
 import org.hswebframework.web.api.crud.entity.QueryParamEntity;
 import org.hswebframework.web.crud.query.QueryHelper;
@@ -43,6 +44,7 @@ public class PrototypeSearchService {
             return Mono.error(
                     PrototypeHubException.badRequest(
                             "error.prototype-hub.query_invalid", "PROTOTYPE_HUB_QUERY_INVALID"));
+        Field target = searchTarget(input.getKeyword(), terms);
         return access.current()
                 .flatMap(current -> access.actor(current.userId()))
                 .flatMap(
@@ -67,12 +69,7 @@ public class PrototypeSearchService {
                                                                     row ->
                                                                             response(
                                                                                     input.getType(),
-                                                                                    input
-                                                                                                            .getKeyword()
-                                                                                                    == null
-                                                                                            ? ""
-                                                                                            : input
-                                                                                                    .getKeyword(),
+                                                                                    target,
                                                                                     row))
                                                             .toList()));
                         })
@@ -365,7 +362,35 @@ public class PrototypeSearchService {
         query.where(page);
     }
 
+    // 条件树已由数据库过滤。只有单一正向文本条件能明确定位命中字段。
+    private static Field searchTarget(String keyword, List<Term> terms) {
+        if (keyword != null && !keyword.isBlank()) return new Field(null, keyword);
+        while (terms.size() == 1) {
+            Term term = terms.getFirst();
+            if (term.getColumn() == null) {
+                terms = term.getTerms();
+                continue;
+            }
+            if (!"materialType".equals(term.getColumn())
+                    && term.getValue() instanceof String value
+                    && ("eq".equals(term.getTermType()) || "like".equals(term.getTermType()))) {
+                return new Field(
+                        term.getColumn(),
+                        "like".equals(term.getTermType())
+                                ? value.replaceFirst("^%", "").replaceFirst("%$", "")
+                                : value);
+            }
+            break;
+        }
+        return new Field("conditions", "");
+    }
+
     static PrototypeSearchResponse response(Type type, String keyword, Row row) {
+        return response(type, new Field(null, keyword), row);
+    }
+
+    private static PrototypeSearchResponse response(Type type, Field target, Row row) {
+        String keyword = target.value();
         List<Field> fields =
                 switch (type) {
                     case COPY ->
@@ -385,9 +410,13 @@ public class PrototypeSearchService {
                 };
         Field match =
                 fields.stream()
-                        .filter(field -> indexOf(field.value(), keyword) >= 0)
+                        .filter(
+                                field ->
+                                        target.name() == null
+                                                ? indexOf(field.value(), keyword) >= 0
+                                                : field.name().equals(target.name()))
                         .findFirst()
-                        .orElse(fields.getFirst());
+                        .orElseGet(() -> new Field("conditions", row.title));
         return new PrototypeSearchResponse(
                 type,
                 row.sourceId,

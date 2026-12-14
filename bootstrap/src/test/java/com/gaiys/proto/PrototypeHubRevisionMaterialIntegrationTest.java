@@ -250,6 +250,19 @@ class PrototypeHubRevisionMaterialIntegrationTest {
                 "file-after-links",
                 200);
         assertEquals(101, query(f, f.owner().token(), 0, 1).path("total").asInt());
+        // 跨过 100 行清理批次，只有真实文件可以登记删除任务。
+        database.sql("update p_version set deleted_time=:t where id=:id")
+                .bind("t", System.currentTimeMillis() - PrototypeRetentionService.RETENTION_MILLIS)
+                .bind("id", f.version())
+                .fetch()
+                .rowsUpdated()
+                .block(TIMEOUT);
+        assertTrue(retention.purgeVersion(f.version()).block(TIMEOUT));
+        assertEquals(0L, count("select count(*) as count from p_revision_material"));
+        assertEquals(
+                1L,
+                count(
+                        "select count(*) as count from p_file_cleanup where resource_type='material'"));
     }
 
     @Test

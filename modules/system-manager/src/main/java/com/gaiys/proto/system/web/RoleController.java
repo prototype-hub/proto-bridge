@@ -75,11 +75,11 @@ public class RoleController {
         return service.saveRole(input, true);
     }
 
-    @Operation(summary = "批量保存角色")
+    @Operation(summary = "批量保存角色，任一条失败则整批回滚")
     @PatchMapping
     @SaveAction
     public Mono<Void> save(@RequestBody Flux<Map<String, Object>> input) {
-        return input.concatMap(row -> service.saveRole(row, false)).then();
+        return service.saveRoles(input);
     }
 
     @Operation(summary = "删除角色")

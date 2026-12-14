@@ -348,6 +348,13 @@ class PrototypeHubSearchIntegrationTest {
         assertEquals("sourceNotes", row.path("matchField").asText());
         assertEquals("renamed.pdf", row.path("title").asText());
         assertTrue(row.path("snippet").asText().contains("metadata-change"));
+        var note = Map.of("column", "sourceNotes", "termType", "like", "value", "%metadata%");
+        var single = page(owner.token(), Map.of("type", "MATERIAL", "terms", List.of(note)));
+        assertEquals("sourceNotes", single.path("data").get(0).path("matchField").asText());
+        assertEquals("metadata-change", single.path("data").get(0).path("snippet").asText());
+        var file = Map.of("column", "fileName", "termType", "eq", "value", "renamed.pdf");
+        var group = page(owner.token(), Map.of("type", "MATERIAL", "terms", List.of(note, file)));
+        assertEquals("conditions", group.path("data").get(0).path("matchField").asText());
         materials
                 .createDelete()
                 .where(PrototypeRevisionMaterialEntity::getRevisionId, f.revision())
