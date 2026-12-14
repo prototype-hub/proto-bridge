@@ -18,8 +18,8 @@ public record PrototypeSearchResponse(
         @Schema(description = "固定页面规范相对路径；资料为空") String pagePath,
         @Schema(description = "评审线程标识；其他类型为空") String threadId,
         @Schema(description = "最多160个Unicode码点的纯文本标题") String title,
-        @Schema(description = "最多240个Unicode码点的命中字段纯文本片段") String snippet,
-        @Schema(description = "实际命中字段名，供界面翻译") String matchField,
+        @Schema(description = "最多240个Unicode码点的命中片段或条件查询摘要") String snippet,
+        @Schema(description = "实际命中字段名，无法唯一归因时为conditions") String matchField,
         @Schema(description = "消息public或internal；其他类型为空") String visibility,
         @Schema(description = "资料prototype、image或document；其他类型为空") String materialType,
         @Schema(description = "文案/资料更新时间，或消息创建Unix毫秒") long updatedAt) {}

@@ -12,13 +12,15 @@
 
 应用自动 DDL 不提供破坏性回滚，也不创建数据库/schema。不能只回退 JAR 或删除数据重建代替恢复；停写后恢复同一时间点的数据库与文件，核验后再开放流量。
 
-恢复演练必须停止所有写入副本及可能修改文件的后台进程，再取得数据库与文件副本。恢复到独立数据库和新文件根，核对安装身份、逻辑版本/全部修订/当前指针、分享与创建回执固定的修订、项目与版本的删除状态、预览文件与内容摘要；不能只比较行数。保留 `p_installation`、尚存的 `p_creation_receipt` 和 `p_file_cleanup`，不要因演练重置部署身份或丢弃已提交的文件清理任务。软删仍须备份所有持久化行、成员谱系及全部修订文件，不能仅按 30 天期限从备份清单排除数据。恢复后启动前应严格比对数据库、队列及文件摘要；启动后已到期记录与待办任务会继续清理，只能按本次明确验证的到期对象核对预期差集，不可忽略其他变化。活动占用应一致；仍保留资源的旧创建键保持冲突，永久清理资源及回执后原键去重终止，新的请求只能经当前权限与容量产生新 ID，不能复活旧 ID 或旧授权。
+先根据[存储引用清单版本](DATA.md#存储引用清单版本)核对实际表结构、格式和检查标志。使用同一候选的导出与审计工具，缺表或引用不完整时停止修复。
+
+恢复演练必须停止所有写入副本及可能修改文件的后台进程，再取得数据库与文件副本。恢复到独立数据库和新文件根，核对安装身份、逻辑版本/全部修订/当前指针、分享与创建回执固定的修订、项目与版本的删除状态、预览文件与内容摘要；不能只比较行数。保留 `p_installation`、尚存的 `p_creation_receipt` 和 `p_file_cleanup`，不要因演练重置部署身份或丢弃已提交的文件清理任务。软删仍须备份所有持久化行、成员谱系及全部修订文件，不能仅按 30 天期限从备份清单排除数据。恢复后启动前应严格比对数据库、队列及文件摘要；启动后已到期记录与待办任务会继续清理，只能按本次明确验证的到期对象核对预期差集，不可忽略其他变化。保留项目数和活动版本数应与预期一致；仍保留资源的旧创建键保持冲突，永久清理资源及回执后原键去重终止，新的请求只能经当前权限与容量产生新 ID，不能复活旧 ID 或旧授权。
 
 分享恢复还要核对 fixed/latest 模式、固定目标、revoked 和 configVersion，以及启停、密码和已轮换的密钥状态。latest 分享的空 revisionId 是合法策略，不能按待迁移 fixed 分享自动回填；预检脚本会分别计数，快照脚本输出不含明文凭据的完整分享摘要。恢复副本应验证永久撤销的分享和编辑前的旧凭据仍被拒绝，不能只验证新链接可打开。
 
 可用 [独立进程验证工具](../../tools/verify-runtime.py) 演练隔离测试数据的重启、双进程和联合恢复，调用方式见[开发指南](DEVELOPMENT.md)。演练包含原型更新后的历史/当前修订及其分享和创建回执，另包含已删除的两次修订版本、随后删除的父项目与空项目、保留成员及旧凭据；恢复后核验文件 hash、释放后补位的新 ID、创建重放冲突以及管理/公开入口和旧凭据仍拒绝。另有独立的同 ID 逐项恢复组，与保留墓碑组一起备份；验证父子分别恢复、原创建键不重复扣额、旧凭据保持失效、新预览和分享可用，以及两进程新建/恢复争抢最后名额。独立到期组验证自动清理完整数据库图与文件、旧键去重结束后仅新建 ID、旧凭据仍拒绝；停写窗口另登记仅属于本次演练的已提交待办目录与任务，验证队列及文件共同备份、重启和新库新文件根恢复后的继续处理，只允许该组文件的精确预期差集。覆盖数据库、全部历史原型及本次上传的品牌图片和头像，恢复后核对图片引用与匿名下载内容。它不读取现有库或生产备份，也不替代真实部署中全部系统图片、配置、密钥和完整文件卷的备份策略；实际恢复仍需按原部署配置在副本核验。
 
-升级软删版本前必须停止全部旧写入/清理节点，在副本核对 nullable `deleted_time`、活动占用及保留引用，再配套发布前后端。禁止混跑忽略软删标志或仍立即物理删除的旧版本；历史已经清理的内容无法从增列恢复。回收站恢复使用当前权限和容量，先恢复项目，再按需逐项恢复其版本，保留原 ID 与全部修订；恢复失败先检查30天期限、授权、父项目状态和名额，不手改删除标记。旧内部会话与旧分享仍无效，需重新申请预览或新建分享。未满30天的保留文件仍占用磁盘，到期文件由持久化队列在无引用后异步清理；不将人工删除目录当作释放业务额度。
+升级软删版本前必须停止全部旧写入/清理节点，在副本核对 nullable `deleted_time`、项目和版本占用及保留引用，再配套发布前后端。禁止混跑忽略软删标志或仍立即物理删除的旧版本；历史已经清理的内容无法从增列恢复。按当前权限先恢复已计入名额的原项目，再按当前版本容量逐个恢复版本，保留原 ID 与全部修订；恢复失败先检查30天期限、授权、父项目状态和名额，不手改删除标记。旧内部会话与旧分享仍无效，需重新申请预览或新建分享。未满30天的保留文件仍占用磁盘，到期文件由持久化队列在无引用后异步清理；不将人工删除目录当作释放业务额度。
 
 ## 固定页面工作项引用升级
 
@@ -80,7 +82,7 @@ HTTPS终止或开发代理改写Host时，显式设置 `prototype-hub.review.tru
 
 “全部页面反馈”仅汇总当前固定修订，原当前页反馈仍为默认入口。客户仍只能查看同一分享、本人guest及身份保障等级的线程；成员仍须项目EDIT和版本query，不新增角色、菜单或授权。总览只读且使用服务端真实分页，内部备注和分派不改变公开计数、排序或时间。成员可组合状态与“全部负责人／分派给我／未分派”筛选；分派给我只按服务端当前账号匹配，不能借分派取得项目访问权。未分派仅为负责人ID为空，不可用负责人仍保留原分派，须在原线程入口明确清除或改派；分派完成后返回总览手动刷新，不自动轮询或转交。未完成身份或待用邀请时不请求总览；完成原显式验证后可返回原筛选和页号。选择结果仍须校验当前manifest和完整三标识，再走原线程详情授权；打开总览不丢弃草稿或未知请求，跨目标放弃须明确确认。此入口不是平台全局工作队列，不新增配置、缓存、调度器或业务邮件用途。
 
-成员责任筛选升级只由EasyORM增补p_review_thread的 `(revision_id,assignee_id,public_updated_at,id)` 复合索引，无新表、字段或配置；启用流量前确认同步完成并保留旧数据。先部署支持该筛选的后端，再配套发布前端；旧后端可能忽略新字段而返回未筛选结果，不能将这种响应视为“分派给我／未分派”已生效。未选择责任筛选的旧客户端及公开入口保持原行为，备份范围和v3存储清单不变；不以索引升级宣称已完成新的恢复演练。
+成员责任筛选升级只由EasyORM增补p_review_thread的 `(revision_id,assignee_id,public_updated_at,id)` 复合索引，无新表、字段或配置；启用流量前确认同步完成并保留旧数据。先部署支持该筛选的后端，再配套发布前端；旧后端可能忽略新字段而返回未筛选结果，不能将这种响应视为“分派给我／未分派”已生效。未选择责任筛选的旧客户端及公开入口保持原行为，备份范围和存储清单不变；不以索引升级宣称已完成新的恢复演练。
 
 线程链接只增加外壳URL的revisionId/pageId/threadId定位，不增加授权、表结构、配置或通知用途。成员仍须当前项目EDIT与版本query；客户仍须同一分享、固定页面和本人身份，密码、OTP及待用邀请流程均不能被链接跳过。链接无法恢复丢失的未验证身份，也不把PM链接自动转为客户链接。排查“线程不可用”时检查完整单值目标、当前分享与身份、许可及项目范围，不通过删掉错误参数自动回退首页；目标不在列表当前页或筛选中不代表线程不存在。复制链接不含访问凭据或邀请片段，普通页面链接仍可用；分享停用、撤销、到期、策略换代、身份到期及项目/版本回收后的旧链接继续拒绝，已失效数据不在界面保留。
 
@@ -90,7 +92,7 @@ HTTPS终止或开发代理改写Host时，显式设置 `prototype-hub.review.tru
 
 几何与文字、可选图片及请求键一起保留在当前范围草稿中；同一作者验证往返或未知响应不自动重投，修改几何代表新意图。切换范围或实际作者后清理草稿和旧标记。原型只接收明确操作所需的几何与非授权通道信息，不接收反馈正文、身份、线程标识、图片或平台凭据。前后端及注入运行脚本应配套发布，保留原sandbox与no-referrer策略，不为定位加入allow-same-origin。
 
-升级由EasyORM为p_review_thread增补可空anchor字段，以文本保存几何JSON，旧线程保持无锚点，不需新配置、依赖、调度器或SMTP用途。整库与整行内容摘要包含该列，存储清单仍为v3；原备份保留固定修订/页面归属，不把原有空锚点恢复结果当作非空几何恢复已验。回退前仍须验证同窗口数据库与文件副本，不能让旧客户端重写或猜测已存锚点。
+升级由EasyORM为p_review_thread增补可空anchor字段，以文本保存几何JSON，旧线程保持无锚点，不需新配置、依赖、调度器或SMTP用途。整库与整行内容摘要包含该列，存储清单格式不变；原备份保留固定修订/页面归属，不把原有空锚点恢复结果当作非空几何恢复已验。回退前仍须验证同窗口数据库与文件副本，不能让旧客户端重写或猜测已存锚点。
 
 元素位置使用独立可空 `p_review_thread.element_target` JSON文本列，EasyORM仅增补该列；旧线程及旧根文档几何保持原值。必须先确认数据库同步和支持新元数据的后端就绪，再配套发布前端及注入脚本；旧后端可能忽略新字段，不能将其响应称为元素定位已保存。无新配置、外部请求、依赖、文件迁移、调度或常驻队列。几何与元素位置互斥，均不修改固定修订/page归属或现guest/成员权限。
 
@@ -102,13 +104,13 @@ HTTPS终止或开发代理改写Host时，显式设置 `prototype-hub.review.tru
 
 停用账号、移除成员或降为viewer后，原负责人显示不可用，须显式清除或另选目标，不自动转交。同一账号重新启用或重新成为owner/editor可再次可用；删除账号则在原同步事务中清除所有分派并增加独立版本，失败回滚，不能通过重建相同ID找回分派。遇到409先刷新负责人并重新确认；未知结果保留原请求键手动重试，旧键重放返回当前投影而不恢复旧目标，不自动投稿或清空未发送的文字和图片。
 
-升级由EasyORM增补p_review_thread的四个可空assignee/assignment字段；保留全表数据、账号和成员谱系、事件及回执，不手工清零并发版本。整库备份与整行摘要包含这些列，存储引用清单仍为v3，无新表或文件路径；已有演练结果不代表非空负责人已经通过恢复验收。实际恢复时应在副本核对负责人、独立版本及当前账号/成员可用性，不从旧快照自动新增授权。此功能没有全局待办、主副负责人、自动分派或业务提醒。
+升级由EasyORM增补p_review_thread的四个可空assignee/assignment字段；保留全表数据、账号和成员谱系、事件及回执，不手工清零并发版本。整库备份与整行摘要包含这些列，存储引用清单格式不变，无新表或文件路径；已有演练结果不代表非空负责人已经通过恢复验收。实际恢复时应在副本核对负责人、独立版本及当前账号/成员可用性，不从旧快照自动新增授权。此功能没有全局待办、主副负责人、自动分派或业务提醒。
 
 私有消息图片保存在原型存储根的 `projects/{projectId}/review-images/{attempt}/image`，首消息与回复复用同一存储和清理方式，与不可变发布目录隔离，不使用品牌图公共静态地址。限制为一张实际PNG/JPEG、原始字节不超过5 MiB、宽高各不超过16384且总像素不超过16000000；不支持SVG、自动截图或通用文件。图片继承消息public/internal范围，只能通过当前授权的POST接口取回，响应private/no-store；客户端手动查看并使用外壳Blob URL，原型iframe不接收图片或凭据。原文件名不保存，但原始图片可能含EXIF等信息，上传者应先自行处理敏感内容；已传给合法客户端的字节不能召回。
 
 备份必须包含p_review_message的六个image_*字段、相关回执和整个原型存储根，不能只复制revision/site或品牌图片目录。非空图片恢复检查应在停写后比较数据库元数据与全文件hash，恢复到新数据库和新存储根，启动前精确核对，再使旧根不可用并用同一JAR按原权限读取原公开/内部图片、确认公开身份不能读取内部图。恢复后新上传的图不证明备份前图片已恢复；实际通过与否以绑定JAR和工具摘要的本次报告为准，不由文档推定。
 
-明确回滚/未提交的上传候选会补偿或登记既有文件清理队列，UNKNOWN不得删除潜在已提交图片。突然断电/退出可遗留未引用候选，停写副本使用v3完整引用导出及离线审计处理；旧v2只供检查，不可执行完整修复。软删图片随固定30天保留，永久清理先登记review-image任务再删消息，提交后的worker重查包括内部和软删消息在内的所有引用；失败按既有策略退避，不能手动清空队列或猜路径删图。操作说明见[数据库与存储核验](DATA.md)。
+明确回滚/未提交的上传候选会补偿或登记既有文件清理队列，UNKNOWN不得删除潜在已提交图片。突然断电/退出可遗留未引用候选，停写副本使用匹配实际结构的完整引用导出及离线审计处理；旧v2只供检查，不可执行完整修复。软删图片随固定30天保留，永久清理先登记review-image任务再删消息，提交后的worker重查包括内部和软删消息在内的所有引用；失败按既有策略退避，不能手动清空队列或猜路径删图。操作说明见[数据库与存储核验](DATA.md)。
 
 升级时EasyORM只新增缺失的评审表、分享许可与会话/challenge字段，原邮箱表的必填约束不变，旧challenge的空invitation_id保持普通OTP语义。停止全部旧后端节点并配套发布前后端；不要混跑忽略反馈隔离、邀请绑定、身份等级、许可或停用状态的版本。备份/恢复须同时保留全部p_review_*、相关创建回执、enabled/config_version、verification_level、原expires_at与分享策略；不得只换回旧JAR作为安全回滚。八小时未验证身份及会话、限频窗口和到期邀请由既有周期逐表最多50行清理，不需要新增调度器或人工删表；恢复后仍按原期限失效，不能重置时间找回旧身份或邀请。版本/项目及相关修订永久清理同事务移除对应反馈、事件、邀请和回执，软删保持原分享撤销与30天文件回收规则。
 
@@ -172,9 +174,9 @@ Normal completion, preparation errors and client cancellation close the request'
 
 停写并取得同窗口数据库、原型存储及系统文件备份，先在隔离恢复副本启动EasyORM增补 `p_revision_material` 和表/字段描述。资料表保存人工来源、文件摘要及五个可空text派生列，不改旧manifest、原ZIP或来源历史。新上传资料仅内部READ/EDIT开放，不发送外部通知、访问来源URL或渲染Office。
 
-备份包含完整资料表、创建回执和 `projects/*/materials/*/content`，同时保留原型来源所引用的original.zip。使用当前format4引用清单及配套audit-storage验证固定项目/版本/修订关联、原字节数及SHA-256；缺引用或损坏时禁止离线清理。旧format3不能证明新资料目录无引用。回收站恢复应保持同一资料ID/修订/摘要并重验授权；30天永久清理先事务登记material任务，再由现有持久队列删除无引用目录。回退必须保留新增表和文件，旧工具不能处理新目录。
+备份包含完整资料表、创建回执和 `projects/*/materials/*/content`，同时保留原型来源所引用的original.zip。使用含资料引用的完整清单及配套 audit-storage验证固定项目/版本/修订关联、原字节数及SHA-256；缺引用或损坏时禁止离线清理。旧format3不能证明新资料目录无引用。回收站恢复应保持同一资料ID/修订/摘要并重验授权；30天永久清理先事务登记material任务，再由现有持久队列删除无引用目录。回退必须保留新增表和文件，旧工具不能处理新目录。
 
-独立链接无需DDL或文件目录，只保存资料表和原创建回执；数据库五个文件字段的空串/0哨兵表示无载荷，不能据此创建或清理文件。恢复保留原链接ID、固定修订、标题及目标，并重验当前权限；移除关联不会改变外部内容。每修订100条链接独立于原图片/文档预算。备份使用更新后的export-storage-manifest.sql校验链接父归属、哨兵及必填字段，当前输出format5纯文件graph，现audit-storage.py可复用；不把URL/备注放入文件清单。旧export遇链接将报完整性错误，不能据其结果执行清理。
+独立链接无需DDL或文件目录，只保存资料表和原创建回执；数据库五个文件字段的空串/0哨兵表示无载荷，不能据此创建或清理文件。恢复保留原链接ID、固定修订、标题及目标，并重验当前权限；移除关联不会改变外部内容。每修订100条链接独立于原图片/文档预算。备份使用更新后的export-storage-manifest.sql校验链接父归属、哨兵及必填字段，文件清单仅包含真实文件，使用配套 audit-storage.py 核验；不把URL/备注放入文件清单。旧export遇链接将报完整性错误，不能据其结果执行清理。
 
 回退前停写并保留联合数据库/文件备份；旧应用不理解link，不得混用其资料CRUD、项目/版本永久清理或旧export清理。无结构回滚或自动删链迁移；旧三种资料和原件字节保持，升级也不会后台访问或认证链接目标。
 
@@ -271,11 +273,11 @@ Stop old writers and cleanup nodes before the paired upgrade. Back up the whole 
 
 A restored archived project still supports its ordinary reads/edits/shares and occupies quota. Soft-delete/recover must retain group/tags/archive and each account's private favorite/version. Check two different users and ADMIN separately after recovery. Original mutation keys must return current state; an old favorite=true retry must not reverse a later false. Do not reset counters or receipts to resolve409; refresh current state and explicitly decide whether to submit a new edit.
 
-Rollback keeps the new columns/tables and all rows. Do not run old permanent-cleanup or export tools that omit the organization relations. The current storage manifest uses format5 with the organization reference check identified explicitly; exports must not print group/tag/cover text or preference bodies. Validate restart and whole-database restore with a nonempty organization fixture before treating a deployment as verified.
+Rollback keeps the new columns/tables and all rows. Do not run old permanent-cleanup or export tools that omit the organization relations. Check `organizationReferencesChecked` in the storage manifest. Exports must not print group/tag/cover text or preference bodies. Validate restart and whole-database restore with a nonempty organization fixture before treating a deployment as verified.
 
 ## 页面追踪元数据备份与诊断
 
-关系、人工入口、来源ID/版本及人工决策不产生文件，当前导出使用formatVersion5。三表完整存在时`pageTraceabilityReferencesChecked=true`；历史完全无三表时false；部分存在时`referencesComplete=false`且完整性错误非零，即使空表也不能授权修复。缺列/坏JSON等SQL错误同样失败关闭。覆盖字段不证明实际备份恢复完成。
+关系、人工入口、来源ID/版本及人工决策不产生文件，不改变清单版本。三表完整存在时`pageTraceabilityReferencesChecked=true`；历史完全无三表时false；部分存在时`referencesComplete=false`且完整性错误非零，即使空表也不能授权修复。缺列/坏JSON等SQL错误同样失败关闭。覆盖字段不证明实际备份恢复完成。
 
 `preflight-db.sql`核固定project/version/revision/page、内容父页、CAS/时间、引用形状/安全整数/重复/上限；来源更新或删除的指针是合法历史状态，不强制来源行存在。`snapshot-db.sql`摘要三表完整行及source_refs顺序，不打印人工内容/历史作者。运行验证器同步当前BUSINESS_TABLES。停写同窗口保存整库、两文件根及外置配置，恢复前后核全部行/文件，再以授权API核入口、current/changed/missing、决策及原请求键。永久清理包含三表及原版本回执；软删保留，不以分页当前100条边冒称全包图。
 
@@ -285,7 +287,7 @@ Rollback keeps the new columns/tables and all rows. Do not run old permanent-cle
 
 保留期内软删保留文件，恢复核同ID/来源/报告/hash和下载原字节。`token-package`持久任务只在包表无引用时删独立随机目录；到期清理沿现父图与用量释放机制。回退保留新增表/文件/回执，禁止旧清理器遗漏新图。
 
-当前format5清单含tokenPackageReferencesChecked:true及tokenPackageEntries。`audit-storage.py --delete-unreferenced`仍需离线与精确根确认；存在规范包目录时，旧format3/4或未检查报告拒绝修复。坏引用、缺文件、hash不符或符号链接在任何删除前失败。恢复先核完整原始行/文件，再以真实权限API核报告、上下文选择、来源CAS、原键current/missing及原字节下载；空表或单元测试不代表恢复演练完成。
+从 v5 起清单包含tokenPackageReferencesChecked:true及tokenPackageEntries。`audit-storage.py --delete-unreferenced`仍需离线与精确根确认；存在规范包目录时，旧format3/4或未检查报告拒绝修复。坏引用、缺文件、hash不符或符号链接在任何删除前失败。恢复先核完整原始行/文件，再以真实权限API核报告、上下文选择、来源CAS、原键current/missing及原字节下载；空表或单元测试不代表恢复演练完成。
 
 ## 组件代码卡升级、备份与恢复
 
@@ -305,7 +307,7 @@ Rollback keeps the new columns/tables and all rows. Do not run old permanent-cle
 
 恢复验证应包含非空submitted和清空答案的withdrawn行、普通文本/选择/评分、关闭后的本人撤回、CAS及原同意/保存/提交键current/missing。停写时逐行核完整两表及版本回执，再启动验证成员/本人隔离和完整汇总；不能只比空表数量或启动成功。保留F22原过期时间，既有unverified guest到期可消失，历史答卷不因此丢失或延长身份。当前会话、分享变更/撤销及CSRF仍每次检查。
 
-使用当前snapshot/preflight/export与audit工具及format6的`usabilityReferencesChecked:true`核研究范围、固定真实页面、定义/答案/状态和引用形状；部分研究表或未检查报告会阻断文件修复。报告仅计数与摘要，原始答卷、身份、凭据和备份留在受控环境。软删/恢复保持研究和答卷，永久版本/项目清理同事务移除两表及范围回执；先验失败回滚再验清理成功。代码回退保留新增数据，禁止遗漏研究图的旧清理器或部分选表恢复；数据回退使用同窗口整库与两文件根，不部署原型或发送外部消息。
+使用当前snapshot/preflight/export与audit工具及从 v6 起提供的`usabilityReferencesChecked:true`核研究范围、固定真实页面、定义/答案/状态和引用形状；部分研究表或未检查报告会阻断文件修复。报告仅计数与摘要，原始答卷、身份、凭据和备份留在受控环境。软删/恢复保持研究和答卷，永久版本/项目清理同事务移除两表及范围回执；先验失败回滚再验清理成功。代码回退保留新增数据，禁止遗漏研究图的旧清理器或部分选表恢复；数据回退使用同窗口整库与两文件根，不部署原型或发送外部消息。
 
 ## 固定修订私有视频升级、备份与恢复
 
@@ -318,7 +320,7 @@ F35为54→55表增量升级：停止旧写入及永久清理节点，同窗口�
 MP4检查只证明支持范围内的容器/元数据合法，不证明完整解码、第三方播放器兼容或恶意软件扫描。发布验收另用最终JAR与生产UI实际验证浏览器播放、定位、字幕、原键响应丢失恢复、只读权限和390px交互。排障复用HTTP/SQL追踪与稳定prototype-hub/video检查点，不记录媒体、字幕正文、说明、令牌或原请求键，不新增驻留状态或MBean。
 
 
-固定快照物化新增的独占目录仍在既有`projects/*/versions/*/site`及完整p_revision清单内，沿format7导出/audit-storage核scope、大小和hash；无需因元数据功能另升存储格式。备份必须包含完整数据库和全部保留修订目录，不能仅备current投影。可选商业模块若新增元数据，另运行其私有联合恢复图校验；基础format7不声明检查未知商业表。物化复制不继承用户附件/评审/批准，也不要求不存在的original.zip；已有prototype来源声明所引用ZIP仍必须完整备份。还原失败或审计不完整时不运行离线删除修复。
+固定快照物化新增的独占目录仍在既有`projects/*/versions/*/site`及完整p_revision清单内，用配套导出脚本和 audit-storage 核对归属、大小和摘要；无需因元数据功能另升存储格式。备份必须包含完整数据库和全部保留修订目录，不能仅备current投影。可选商业模块若新增元数据，另运行其私有联合恢复图校验；基础清单不声明检查未知商业表。物化复制不继承用户附件/评审/批准，也不要求不存在的original.zip；已有prototype来源声明所引用ZIP仍必须完整备份。还原失败或审计不完整时不运行离线删除修复。
 
 ### Optional content modules
 

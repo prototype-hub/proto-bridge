@@ -41,24 +41,31 @@ class SourceExportTest(unittest.TestCase):
         self.assertTrue(all(len(row['sha256']) == 64 for row in manifest['files']))
         self.assertFalse((output / 'src/.env').exists())
 
-    def test_private_design_module_is_excluded_by_release_allowlist(self):
-        rules = json.loads(Path(__file__).resolve().parents[1].joinpath('open-source-export.json').read_text())
-        self.rules['directories'].append('modules')
-        self.rules['exclude'] = rules['exclude']
-        private = self.root / 'modules/prototype-design-manager/src/main/java/Design.java'
-        private.parent.mkdir(parents=True)
-        private.write_text('private design implementation\n')
-        font = self.root / 'modules/prototype-design-manager/worker/fonts/private.ttf'
-        font.parent.mkdir(parents=True)
-        font.write_bytes(b'private-font-placeholder')
-        public = self.root / 'modules/public-module/Public.py'
-        public.parent.mkdir(parents=True)
-        public.write_text('public = True\n')
-        output = self.base / 'design-safe-export'
-        with contextlib.redirect_stdout(io.StringIO()):
-            exporter['export'](self.root, output, self.rules)
-        self.assertTrue((output / 'modules/public-module/Public.py').exists())
-        self.assertFalse((output / 'modules/prototype-design-manager').exists())
+    def test_release_allowlist_keeps_the_same_manifest_with_local_extensions_and_drafts(self):
+        repository = Path(__file__).resolve().parent.parent
+        rules = json.loads((repository / 'open-source-export.json').read_text())
+        for directory in rules['directories']:
+            (self.root / directory).mkdir(parents=True, exist_ok=True)
+        public = 'modules/prototype-hub-manager/src/Example.java'
+        for name in [*rules['files'], public]:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('public')
+
+        def manifest(name):
+            output = self.base / name
+            with contextlib.redirect_stdout(io.StringIO()):
+                exporter['export'](self.root, output, rules)
+            return json.loads((output / 'SOURCE_MANIFEST.json').read_text())['files']
+
+        clean = manifest('clean')
+        self.assertIn(public, {row['path'] for row in clean})
+        for name in ('modules/local/src/Example.java', 'modules/local/.gitignore',
+                     'components/local/README.md', 'doc/public/draft.md', 'AGENTS.md'):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('local')
+        self.assertEqual(clean, manifest('mixed'))
 
     def test_keeps_business_packages_named_like_runtime_directories(self):
         expected = {'README.md', 'src/a.py'}

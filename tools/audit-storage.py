@@ -90,7 +90,7 @@ def main():
     if not isinstance(image_rows, list):
         parser.error('Image reference entries must be an array')
     if isinstance(manifest, dict) and manifest.get('formatVersion') in (3, 4, 5, 6, 7, 8) and 'imageEntries' not in manifest:
-        parser.error('Version 3 requires image reference entries')
+        parser.error('Formats 3-8 require imageEntries')
     images_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (3, 4, 5, 6, 7, 8)
                       and manifest.get('imageReferencesChecked') is True
                       and manifest.get('coverReferencesChecked') is True)
@@ -105,31 +105,33 @@ def main():
     if not isinstance(material_rows, list):
         parser.error('Material reference entries must be an array')
     if isinstance(manifest, dict) and manifest.get('formatVersion') in (4, 5, 6, 7, 8) and 'materialEntries' not in manifest:
-        parser.error('Version 4 requires material reference entries')
+        parser.error('Formats 4-8 require materialEntries')
     if args.delete_unreferenced and not materials_checked and any((root / 'projects').glob('*/materials/*')):
-        parser.error('Private material directories require a complete version 4 material reference export')
+        parser.error('Private material directories require materialReferencesChecked=true in a complete export (formats 4-8)')
     token_rows = manifest.get('tokenPackageEntries', []) if isinstance(manifest, dict) else []
     tokens_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (5, 6, 7, 8)
                       and manifest.get('tokenPackageReferencesChecked') is True)
     if not isinstance(token_rows, list):
         parser.error('Token package entries must be an array')
     if isinstance(manifest, dict) and manifest.get('formatVersion') in (5, 6, 7, 8) and 'tokenPackageEntries' not in manifest:
-        parser.error('Version 5 requires token package reference entries')
+        parser.error('Formats 5-8 require tokenPackageEntries')
     if args.delete_unreferenced and not tokens_checked and any((root / 'projects').glob('*/design-token-packages/*')):
-        parser.error('Token package directories require a complete version 5 token package reference export')
+        parser.error('Token package directories require tokenPackageReferencesChecked=true in a complete export (formats 5-8)')
     video_rows = manifest.get('videoEntries', []) if isinstance(manifest, dict) else []
     videos_checked = (isinstance(manifest, dict) and manifest.get('formatVersion') in (7, 8)
                       and manifest.get('videoReferencesChecked') is True)
     if not isinstance(video_rows, list):
         parser.error('Video file entries must be an array')
     if isinstance(manifest, dict) and manifest.get('formatVersion') in (7, 8) and 'videoEntries' not in manifest:
-        parser.error('Version 7 requires video and caption file reference entries')
+        parser.error('Formats 7-8 require videoEntries for videos and captions')
     if args.delete_unreferenced and not videos_checked and any((root / 'projects').glob('*/videos/*')):
-        parser.error('Video file directories require a complete version 7 video reference export')
+        parser.error('Video file directories require videoReferencesChecked=true in a complete export (formats 7-8)')
     if args.delete_unreferenced:
         # Legacy exports cannot prove that a private image directory is unreferenced.
         if not complete:
-            parser.error('Repair requires a complete revision reference export with checked receipt and image associations in format version 3')
+            parser.error('Repair requires a complete revision reference export matching the database schema, '
+                         'including receiptReferencesChecked, imageReferencesChecked and coverReferencesChecked. '
+                         'Re-export with tools/export-storage-manifest.sql')
         if not args.offline or not args.confirm or Path(args.confirm).resolve() != root:
             parser.error('Repair requires --offline and --confirm equal to the absolute storage root')
     referenced = set()

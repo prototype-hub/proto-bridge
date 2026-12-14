@@ -300,11 +300,11 @@ DOM 子树变化、窗口尺寸、字体加载、样式表加载及 transition/a
 
 `DELETE /prototype-hub/versions/{id}` 保留逻辑版本、当前指针、全部修订、创建回执与文件，在原事务锁边界内写入 `deletedTime`（Unix 毫秒）。`DELETE /prototype-hub/projects/{id}` 同样保留项目与成员谱系；有活动版本时仍返回 409，只有已删除版本不阻止删除项目。重复访问已删除对象按不存在处理，不能用 ADMIN 例外读取已删除业务对象。
 
-删除释放当前项目或逻辑版本占用，新的创建使用新的 ID；安装身份及项目绑定保持不变。尚未永久清理的已删除资源，其原创建键重放返回 409 / `PROTOTYPE_HUB_IDEMPOTENCY_CONFLICT`，不复活资源，也不重新消耗容量；父项目随后删除仍保留该回执冲突语义。
+软删版本释放一个活动版本名额。项目软删后仍计入用量，直到文件清理完成并删除项目根记录才释放名额。新的创建使用新的 ID，安装身份及项目绑定保持不变。尚未永久清理的已删除资源，其原创建键重放返回 409 / `PROTOTYPE_HUB_IDEMPOTENCY_CONFLICT`，不复活资源，也不重新消耗容量；父项目随后删除仍保留该回执冲突语义。
 
 列表、分页总量、直接 ID、成员、上传、修订、页面树和新预览授权均排除已删除对象与已删除父项目。删除在同一事务中清除内部预览会话，并永久撤销、停用其保留的公开分享；新公开信息/密码校验以及删除前发出的分享 HTML、资源和页面树请求均返回不可用（404）。删除前签发的内部 runtime 后续请求维持 403。引用保留仅保护数据，不授予继续访问；已下载的内容无法远程收回。
 
-已删除项目和版本从各自 `deletedTime` 起保留 **30 × 24 小时**。到期条件为 `deletedTime <= 服务端当前时间 - 30 天`；到期即从回收站计数和分页中排除，恢复返回 404，即使后台尚未物理清理或文件仍存在，也不能恢复。保留期固定，不提供手工永久删除或单修订删除接口。后台在原数据库锁内重新检查删除状态和期限，删除到期版本、全部修订、分享、会话及关联创建回执，并在同一事务登记文件清理；父项目只在没有任何子版本行后清理成员等关联及自身，不提前级联删除较新的子版本。文件由原有有界队列异步重试删除，I/O 失败或重启可能延迟磁盘回收，不能将 30 天理解为文件在到期瞬间已消失。历史不明来源任务继续隔离。文件和数据库需同窗口联合备份，详见[数据说明](DATA.md#不可变修订与旧内容迁移)。
+已删除项目和版本从各自 `deletedTime` 起保留 **30 × 24 小时**。到期条件为 `deletedTime <= 服务端当前时间 - 30 天`；到期即从回收站计数和分页中排除，恢复返回 404，即使后台尚未物理清理或文件仍存在，也不能恢复。保留期固定，不提供手工永久删除或单修订删除接口。后台在原数据库锁内重新检查删除状态和期限，删除到期版本、全部修订、分享、会话及关联创建回执，并在同一事务登记文件清理；父项目仅在子版本全部清理后清理成员等关联，待文件清理任务全部结束才删除项目根记录，不提前级联删除较新的子版本。文件由原有有界队列异步重试删除，I/O 失败或重启可能延迟磁盘回收，不能将 30 天理解为文件在到期瞬间已消失。历史不明来源任务继续隔离。文件和数据库需同窗口联合备份，详见[数据说明](DATA.md#不可变修订与旧内容迁移)。
 
 ## 回收站与逐项恢复
 
@@ -317,7 +317,7 @@ DOM 子树变化、窗口尺寸、字体加载、样式表加载及 transition/a
 
 两种回收站查询复用上方分页 DTO、大小限制、名称字面匹配及稳定排序；授权、删除状态与未满 30 天的期限在数据库 COUNT 和分页前生效，不接受客户端 `includeDeleted` 来扩大普通查询。响应增加 `deletedTime`，活动对象为 null，已删除对象为删除时的 Unix 毫秒；不增加客户端可改写的到期字段。
 
-恢复按当前身份、当前项目角色及服务端当前有效容量（缺省 5/5）重新校验，不沿用删除时的权限或配额。恢复和新建使用相同数据库锁边界，多副本争抢最后名额只有一次成功。容量不足返回原项目/版本容量 409；对象已经活动返回 409 / `PROTOTYPE_HUB_RESOURCE_ACTIVE`；不存在、保留期已满或父项目仍删除返回 404。权限不足沿用项目范围的 403/404 规则，失败不会清空删除标记、改变引用或占用额度。
+恢复时重验当前身份与项目角色。恢复原项目不新增占用。恢复版本须重验父项目状态与当前版本容量，和新建版本使用相同数据库锁，多副本争抢最后一个名额只有一次成功。版本容量不足返回 409。对象已经活动返回 409 / `PROTOTYPE_HUB_RESOURCE_ACTIVE`；不存在、保留期已满或父项目仍删除返回 404。权限不足沿用项目范围的 403/404 规则，失败不会清空删除标记、改变引用或占用额度。
 
 恢复保留原项目/版本 ID、成员谱系、当前修订指针、全部修订和创建回执，不新增回执。恢复后同一原创建键仍须通过当前权限和指纹校验，成功只重放同一 ID 与原成功快照，不额外占用名额。删除记录尚未永久清理时旧键仍冲突；资源及关联回执永久清理后，该键不再提供去重保证，相同键的新请求仍须通过当前权限和容量校验，可能创建新 ID，不会复活旧 ID。恢复父项目不会复活其子版本、旧内部预览或已经撤销的分享。恢复后需重新打开内部预览或新建分享；旧公开链接、旧密码授权及旧运行文件凭据继续拒绝。
 
@@ -557,7 +557,7 @@ Assignment为 `{threadId,assignmentVersion,updatedAt,assignee:null|{userId,name,
 
 ## 原型容量与创建重试
 
-同一数据库的部署按服务端有效额度控制项目总量和每项目逻辑版本量，缺省均为 **5**。用量按未软删除的项目/逻辑版本记录计算，与操作者、列表筛选和应用副本无关；删除释放占用，编辑项目及 `PUT /prototype-hub/versions/{id}` 更新 ZIP 仅增加修订，不增加逻辑版本占用。历史数据库已有超限数据时仍可启动、读取、分享、修改和删除，只拒绝继续新增或占额恢复；项目仍有活动版本时须先删除版本再删除项目，保留的已删除版本不占用额度。
+同一数据库的部署按服务端有效额度控制项目总量和每项目逻辑版本量，缺省均为 **5**。项目按全部保留的项目根计数，逻辑版本只统计活动记录。两种用量均与操作者、列表筛选和应用副本无关。编辑项目及 `PUT /prototype-hub/versions/{id}` 更新 ZIP 仅增加修订，不增加逻辑版本占用。历史数据库已有超限数据时仍可启动、读取、分享、修改和删除，只拒绝继续新增或占额恢复；项目仍有活动版本时须先删除版本再删除项目，保留的已删除版本不占用额度。
 
 以下路径相对于后端 API 根路径，响应列给出统一响应体的 `result`：
 
@@ -682,7 +682,7 @@ The body requires `type` (`COPY`, `MATERIAL` or `FEEDBACK`) and either a literal
 - `MATERIAL`: file names, manually declared source tool/name/notes, and successfully extracted document text. Source URLs, image text, unextracted/failed document contents and external pages are not searched. Search itself never prepares missing text; an EDIT member can prepare it from the fixed material workspace.
 - `FEEDBACK`: message text, with one result per matching message. `sourceId` is the message ID, while `threadId` identifies its original thread. Internal notes remain internal; this does not grant new feedback permissions.
 
-The regular `PagerResult` contains `data`, `total`, `pageIndex` and `pageSize`. Rows contain `type`, `sourceId`, `projectId`, `projectName`, `versionId`, `versionName`, `revisionId`, `revisionCreatedAt`, `pageId`, `pagePath`, `threadId`, `title`, `snippet`, `matchField`, `visibility`, `materialType` and `updatedAt`. Unrelated fields are null. Revision identity is fixed, and no revision number is synthesized. Titles and snippets are plain text bounded to 160 and 240 Unicode code points; render them as text, including any apparent HTML. `matchField` names a matching source field, including `textContent` for a document-body match; the title remains the original filename. No full document, storage path, manifest, account/visitor identity or access credential is returned.
+The regular `PagerResult` contains `data`, `total`, `pageIndex` and `pageSize`. Rows contain `type`, `sourceId`, `projectId`, `projectName`, `versionId`, `versionName`, `revisionId`, `revisionCreatedAt`, `pageId`, `pagePath`, `threadId`, `title`, `snippet`, `matchField`, `visibility`, `materialType` and `updatedAt`. Unrelated fields are null. Revision identity is fixed, and no revision number is synthesized. Titles and snippets are plain text bounded to 160 and 240 Unicode code points; render them as text, including any apparent HTML. `matchField` names a matching source field, including `textContent` for a document-body match; the title remains the original filename. With terms only, one positive text equality or contains condition identifies its field. Other conditions return `matchField=conditions` and a neutral title excerpt. No full document, storage path, manifest, account/visitor identity or access credential is returned.
 
 Search does not generate public links or replace source authorization. Opening the fixed source rechecks existing preview, material and feedback permissions. Deleted projects/versions and missing or inconsistent parent chains are excluded before count and paging. Changes, removals and membership revocation affect subsequent queries without reindexing.
 

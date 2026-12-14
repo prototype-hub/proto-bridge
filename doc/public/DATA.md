@@ -127,7 +127,7 @@ EasyORM仅增补 `p_page_delivery` 及索引，不回填旧页面或改写既有
 
 软删/恢复保留状态和回执，永久版本清理在原图删除事务中移除两者；数据库失败全部回滚，既有清理调度可重试。父项目仍须所有原始子版本清理完成后才删除，不提前级联。此表不引入文件引用、通知或新调度器，现有文件队列的失败/重启语义保持不变。备份应包含完整新增表、回执及其固定修订，并与完整私有文件同窗口保存；人工理由/姓名属于私有业务资料，不写公开诊断或日志。
 
-数据库核对清单将 `p_page_delivery` 纳入完整业务表集合，`page_deliveries` 项记录完整行数量与摘要，不能只备份状态枚举而遗漏理由、负责人、并发版本或修订关联。存储引用导出在当前schema使用 `formatVersion:5`、原 `sourceSchema/referencesComplete` 兼容语义，并提供可选 `pageDeliveryReferencesChecked` 布尔标记：为true表示交付行的项目/版本/修订以及清单真实叶子pageId和精确pagePath已核对；它不证明历史负责人当前启用或仍有成员资格，也不表示人工结论已被验收。旧导出缺少此标记不能据此声称已核对新增交付表。
+数据库核对清单将 `p_page_delivery` 纳入完整业务表集合，`page_deliveries` 项记录完整行数量与摘要，不能只备份状态枚举而遗漏理由、负责人、并发版本或修订关联。存储引用导出提供可选 `pageDeliveryReferencesChecked` 布尔标记：为true表示交付行的项目/版本/修订以及清单真实叶子pageId和精确pagePath已核对；它不证明历史负责人当前启用或仍有成员资格，也不表示人工结论已被验收。旧导出缺少此标记不能据此声称已核对新增交付表。
 
 ## 固定页面人工视口自测
 
@@ -158,13 +158,13 @@ EasyORM 只补齐上述表、字段、索引及描述，**启动时不自动将�
 
 新更新先完成文件校验和清单再进行短事务 CAS 切指针；失败保留原内容，成功也保留上一修订目录。历史增长不计入逻辑版本额度，磁盘容量和历史保留是独立运维问题。
 
-EasyORM 为 `p_project/p_version` 增补可空的 `deleted_time`；null 表示活动，旧记录保持活动，无需批量回填。项目与版本 DELETE 在原项目/版本锁及事务内写入删除时间，保留原 ID、成员谱系、逻辑版本与当前指针、全部修订、公开分享、创建回执及文件；清除内部预览会话，永久撤销并停用保留的分享。查询和计数在数据库侧排除已删除对象及父项目，ADMIN 例外也不开放它们；原始引用/锁/维护查询仍包含保留行。只有活动版本阻止删除项目。删除释放活动占用，不重置安装身份或项目绑定，旧创建键重放仍冲突。
+EasyORM 为 `p_project/p_version` 增补可空的 `deleted_time`；null 表示活动，旧记录保持活动，无需批量回填。项目与版本 DELETE 在原项目/版本锁及事务内写入删除时间，保留原 ID、成员谱系、逻辑版本与当前指针、全部修订、公开分享、创建回执及文件；清除内部预览会话，永久撤销并停用保留的分享。查询和计数在数据库侧排除已删除对象及父项目，ADMIN 例外也不开放它们；原始引用/锁/维护查询仍包含保留行。只有活动版本阻止删除项目。软删版本释放活动版本名额，回收站和待清理项目仍计入项目用量，不重置安装身份或项目绑定，旧创建键重放仍冲突。
 
-回收站仅在当前恢复范围内查询删除记录，逐项恢复通过类型化 ORM 将 `deleted_time` 置空，保留原 ID 和引用。恢复项目只恢复父项目；恢复版本前必须先恢复其父项目。项目恢复重新取得用户、安装身份、项目锁，版本恢复重新取得用户、安装身份、项目、版本锁，按当前授权与活动行数重验当前有效容量（缺省 5/5）；失败保持原删除标记。旧内部会话和已撤销分享不会恢复，恢复后需重新申请预览或新建分享。接口、授权范围与冲突码见[回收站 API](API.md#回收站与逐项恢复)。
+回收站仅在当前恢复范围内查询删除记录，逐项恢复通过类型化 ORM 将 `deleted_time` 置空，保留原 ID 和引用。恢复项目只恢复父项目；恢复版本前必须先恢复其父项目。项目恢复重新取得用户、安装身份、项目锁，版本恢复重新取得用户、安装身份、项目、版本锁，两者重验当前授权，只有恢复版本需要重新取得活动版本名额；失败保持原删除标记。旧内部会话和已撤销分享不会恢复，恢复后需重新申请预览或新建分享。接口、授权范围与冲突码见[回收站 API](API.md#回收站与逐项恢复)。
 
 项目和版本各自从 `deleted_time` 起保留固定 **30 × 24 小时**，到期条件为 `deleted_time <= 当前服务端时间 - 30 天`。null 表示活动，未来删除时间不提前到期。未满期限可按原权限逐项恢复；到期立即从回收站 COUNT/分页排除，锁内恢复重验期限并返回 404，不以磁盘文件是否仍在判断可恢复性。升级前已经到期的旧墓碑同样进入自动清理范围，不从升级时刻重新计算 30 天。
 
-后台复用 `prototype-hub.cleanup.interval-ms` 调度（默认 30000 毫秒），有界处理到期记录及文件队列。扫描游标随安装记录持久化，每批先推进游标再释放安装锁并处理目标，损坏或持续失败的记录不会长期挡住后续到期项；到末尾后重新扫描。到期版本在项目→版本锁内重新确认状态、期限，事务内登记每个当前/历史快照的 `expired-snapshot` 任务，再删除相关会话、分享、创建回执、修订和逻辑版本；任何数据库失败全部回滚。父项目只有在所有原始子版本行均已清理后才删除成员、剩余会话、分享、项目回执和项目自身；活动或较新软删子版本保护父项目，不提前级联删除。资源和回执永久清理后原创建键的去重保证终止，后续请求经当前权限和容量检查可能产生新 ID，旧 ID 不复活。
+后台复用 `prototype-hub.cleanup.interval-ms` 调度（默认 30000 毫秒），有界处理到期记录及文件队列。扫描游标随安装记录持久化，每批先推进游标再释放安装锁并处理目标，损坏或持续失败的记录不会长期挡住后续到期项；到末尾后重新扫描。到期版本在项目→版本锁内重新确认状态、期限，事务内登记每个当前/历史快照的 `expired-snapshot` 任务，再删除相关会话、分享、创建回执、修订和逻辑版本；任何数据库失败全部回滚。所有子版本行清理后才删除成员等关联，文件清理任务全部完成后才移除父项目根并释放项目名额；活动或较新软删子版本保护父项目，不提前级联删除。资源和回执永久清理后原创建键的去重保证终止，后续请求经当前权限和容量检查可能产生新 ID，旧 ID 不复活。
 
 文件删除在数据库提交后由持久化的 `p_file_cleanup` 队列执行，每次最多 50 条并沿用失败退避。`expired-snapshot` 和失败上传的 `upload-candidate` 仅可删除无任何原始版本/修订引用的规范快照目录；`review-image`仅可删除无任何原始消息image_path或项目cover引用的规范单图目录，内部消息、软删项目封面和软删保留引用同样受保护。引用保护包含软删行和旧路径别名，不增加活动过滤，不递归删除项目根目录，不涉及外部旧封面、头像或品牌图片。失败、取消或重启保留待办任务，文件已不存在视为幂等成功；因此到期后磁盘回收可能延迟。旧 `project/version` 及未知来源任务继续保留并退避，不猜测历史意图。永久清理不可通过回收站撤销，只有经过验证的同窗口数据库与文件备份可用于恢复；已清理的文件无法凭数据库重新生成。
 
@@ -172,7 +172,22 @@ EasyORM 为 `p_project/p_version` 增补可空的 `deleted_time`；null 表示�
 
 存储核验先停写后导出完整引用：`psql -X -qAt -v ON_ERROR_STOP=1 -f tools/export-storage-manifest.sql > references.json`，再运行 `python3 tools/audit-storage.py --root /path/to/snapshot --manifest references.json`。导出包括活动与已删除版本、全部历史修订及未迁移旧投影，校验项目/版本/修订/分享、成员的父项目、内部会话的项目/版本及显式修订、非空创建回执修订的实际资源关联（version、thread或message→thread），以及所有public/internal消息图片的完整元数据和父线程/项目/版本/修订关联；创建回执没有修订的旧请求与项目请求不按猜测类型修复。导出不按 30 天期限过滤，仍持久化的到期引用也必须保护，只有数据库事务真正删掉引用后目录才可能回收。`preflight-db.sql` 另输出活动/软删计数，`snapshot-db.sql` 输出删除状态和完整文件清理队列的摘要，恢复时必须核对，不能只比较 ID 或行数。
 
-资料图兼容format4；当前完整清单使用format=prototype-hub-storage-references、formatVersion=5、sourceSchema=immutable-revisions-token-packages-v1，同时具有 `referencesComplete=true`、`receiptReferencesChecked=true`、`imageReferencesChecked=true`、`materialReferencesChecked=true` 和 `integrityErrors=0`。原修订entries、评审imageEntries保持原形，新增materialEntries `{projectId,versionId,revisionId,materialId,materialType,storagePath,size,sha256}`，不导出来源、正文或凭据。旧数组、v2、current-only及缺关联检查的清单仅供检查；v3仅适用于尚无私有资料目录的旧快照，有materials目录时拒绝旧清单修复。审计先验证全部数据库关联、规范边界、字节数和SHA-256，缺失、损坏、重复引用或符号链接阻止所有删除。完整v4显式修复仅删除无任何持久引用的版本、评审图片或私有资料候选目录。离线修复必须提供 `--offline --confirm /path/to/snapshot` 并先在联合备份的隔离副本审核；不要手改完整性标志，软删目录仍属于被引用数据。
+### 存储引用清单版本
+
+以同一停写窗口的实际数据库结构为准。[导出脚本](../../tools/export-storage-manifest.sql) 按下表从上到下选择首个匹配的版本。所有版本使用 `format=prototype-hub-storage-references`。表中列出 [审计工具](../../tools/audit-storage.py) 对各版本额外要求的标志，均须为 true。
+
+| 数据库结构 | formatVersion | sourceSchema | 修复前额外检查 |
+| --- | --- | --- | --- |
+| 项目有 cover 列 | 8 | `immutable-revisions-project-covers-v1` | `materialReferencesChecked` |
+| 有修订视频表 | 7 | `immutable-revisions-videos-v1` | `materialReferencesChecked`、`tokenPackageReferencesChecked`、`usabilityReferencesChecked`、`videoReferencesChecked` |
+| 有可用性研究或答卷表 | 6 | `immutable-revisions-usability-v1` | `materialReferencesChecked`、`usabilityReferencesChecked` |
+| 有设计令牌包表 | 5 | `immutable-revisions-token-packages-v1` | `materialReferencesChecked`、`tokenPackageReferencesChecked` |
+| 其余历史结构 | 4 | `immutable-revisions-materials-v1` | `materialReferencesChecked` |
+| 历史清单，当前脚本不再生成 | 3 | `immutable-revisions-review-images-v1` | 工具保留兼容读取，恢复前从数据库副本重新导出 |
+
+各版修复均要求 `referencesComplete`、`receiptReferencesChecked`、`imageReferencesChecked`、`coverReferencesChecked` 为 true，且 `integrityErrors=0`。导出器在无 cover 列时也会标记已检查并输出空 `coverEntries`。版本号不能代替逐项核对。资料、令牌包和视频目录存在时，分别需要对应的文件引用检查和完整条目。缺表、业务引用未核验、旧数组或缺标志时只做诊断，先核对备份和实际表结构，禁止手改标志。
+
+清单中的 `materialEntries` 只含项目、版本、修订、资料 ID、类型、路径、大小和 SHA-256，不含来源、正文或凭据。先核对数据库关联、规范路径和文件完整性。经审核的离线修复只处理无持久引用的候选目录，软删保留行同样保护文件。在联合备份的隔离副本上复核后，显式执行修复还需 `--offline --confirm /path/to/snapshot`，确认路径须与存储根一致。
 
 项目上传封面复用 `projects/<project>/review-images/<random>/image` 的私有图片目录，`p_project.cover` 保存含服务端随机ID的认证读取路径，不新增表或列。新封面读写均验证当前项目权限；读时有界检查实际PNG/JPEG。替换/移除在同一事务登记旧文件清理；软删保留，到期清理先清空引用并排队，文件清理成功后才释放项目根容量。历史外部URL原值保留，不会被当作磁盘路径删除。联合备份必须包含这些项目图片目录。
 
@@ -190,7 +205,7 @@ EasyORM增量创建 `p_revision_material`，包含主键、`project_id/version_i
 
 软删保留元数据、来源、私有文件和回执，恢复后重新验证当前授权。版本或无子项目永久清理在同一事务移除资料并登记 `material` 文件任务；队列仅删除没有任何保留资料引用的规范目录，不回收原型声明引用的ZIP，后者沿既有快照生命周期处理。事务结果未知的候选文件保留，不能把客户端取消当作数据库回滚。整库备份与完整私有存储必须同窗口保存；来源正文属于项目私有信息，诊断清单只导出文件边界、字节数、摘要和作用域。
 
-format4存储引用仍只含真实prototype/image/document文件。更新后的export先对全部材料校验项目/版本/修订归属，对link校验五哨兵与标题/目标，再省略其文件entry；未知类别或污染记录计入integrityErrors，不可静默过滤。清单不输出链接目标、标题、备注，完整链接随整库材料表与回执备份。旧export遇link报完整性错误并拒绝清理；新export的纯文件graph可使用现format4 audit核验。
+资料文件引用从 v4 起纳入清单。更新后的export先对全部材料校验项目/版本/修订归属，对link校验五哨兵与标题/目标，再省略其文件entry；未知类别或污染记录计入integrityErrors，不可静默过滤。清单不输出链接目标、标题、备注，完整链接随整库材料表与回执备份。旧export遇link报完整性错误并拒绝清理；应使用与导出脚本配套的审计工具核验文件。
 
 PDF单页PNG是请求内派生显示结果，不增表、文件引用或持久缓存，不写派生正文列、来源config_version或原件摘要。输入从已验证大小/SHA256的原件字节复制到0700临时目录，独立子JVM完成或失败后销毁临时副本、PNG及元信息；取消/超时杀worker。还原或回退无需处理预览PNG，数据库与持久存储仍只恢复原资料和链接数据。
 
@@ -212,25 +227,25 @@ EasyORM增加 `p_share.review_enabled/review_allow_unverified/review_allow_comme
 | `p_review_message` | 线程纯文本消息、guest/member作者快照、public/internal可见性、创建时间及可空单图元数据；没有消息编辑/删除或通用附件入口 |
 | `p_review_event` | 同事务领域事件outbox，仅存相关ID、事件类型、作者种类和时间；不存正文、邮箱、凭据，不代表业务发送任务 |
 
-固定修订的跨页反馈总览复用p_review_thread及原Thread投影，不新增持久字段或表。索引 `idx_review_thread_overview(revision_id,public_updated_at,id)` 支持固定修订按公开更新时间和ID分页；另增复合索引 `(revision_id,assignee_id,public_updated_at,id)` 支持成员责任筛选后的COUNT与分页排序。均由EasyORM增补，保留旧数据，重复同步不重复建索引。成员mine按当前服务端账号匹配assignee_id，unassigned仅匹配NULL，旧空值自然计入；停用或撤员不改变已有非空分派。总览的公开范围限定相同share_id及固定修订，再按guest_id/verification_level本人或当前有效人工授权过滤；内部备注与负责人字段不参与公开排序、计数或投影；整库备份及v3存储引用格式保持不变，不新增恢复覆盖声明。
+固定修订的跨页反馈总览复用p_review_thread及原Thread投影，不新增持久字段或表。索引 `idx_review_thread_overview(revision_id,public_updated_at,id)` 支持固定修订按公开更新时间和ID分页；另增复合索引 `(revision_id,assignee_id,public_updated_at,id)` 支持成员责任筛选后的COUNT与分页排序。均由EasyORM增补，保留旧数据，重复同步不重复建索引。成员mine按当前服务端账号匹配assignee_id，unassigned仅匹配NULL，旧空值自然计入；停用或撤员不改变已有非空分派。总览的公开范围限定相同share_id及固定修订，再按guest_id/verification_level本人或当前有效人工授权过滤；内部备注与负责人字段不参与公开排序、计数或投影；整库备份及存储引用格式保持不变，不新增恢复覆盖声明。
 
 p_review_thread新增四个可空内部字段 `assignee_id`（64）、`assignee_name`（128）、`assignment_version`（Long）、`assignment_updated_at`（Unix毫秒）。旧空值按未分派、版本0及空更新时间解释，不回填猜测的负责人。姓名是分派时快照，available按当前启用账号及owner/editor绑定计算；停用或撤员不自动清空或转交，同一账号重新合格可再次可用。负责人独立于state/config_version/public_updated_at，不改变原公开Thread投影或排序，也不构成授权。
 
 分派写入按稳定账号顺序取用户锁，再取项目、版本锁并重验当前范围及目标资格；独立回执指纹包含目标、expectedVersion与完整范围。重放只返回当前负责人，不能回写历史目标。同版本同目标仅记录回执，实际变化才递增assignment_version并写内部thread.assigned/thread.unassigned事件。用户删除沿原同步事务发现受影响项目，在项目锁内每批最多50条清除负责人ID/姓名、增加分派版本/时间并写thread.unassigned；失败回滚删除，重建相同用户ID不能继承旧分派。版本/项目永久清理沿原线程图删除事件与回执。
 
-这四列没有新增表或文件引用；整库备份及既有整行内容摘要自然包含它们，离线存储引用清单仍为v3。不要因账号停用、撤员或删除把仍保留的线程/图片标为存储孤儿；也不能把既有空字段恢复测试当作非空分派恢复已验。
+这四列没有新增表或文件引用；整库备份及既有整行内容摘要自然包含它们，不改变存储引用格式。不要因账号停用、撤员或删除把仍保留的线程/图片标为存储孤儿；也不能把既有空字段恢复测试当作非空分派恢复已验。
 
 p_review_thread另增加一个可空anchor字段，使用官方EasyORM JsonCodec/ColumnType以文本保存类型化根页面几何JSON快照。旧行和省略/null创建均解释为无锚点。非空值只包含space、shape、CSS整数位置/宽高、文档宽高与视口宽高，不存选择器、frame路径、HTML、运行地址或凭据；它不是DOM证据或授权依据。锚点仅在创建时与线程、首消息、事件及回执原子保存，之后不可编辑或自动迁移修订。
 
 p_review_thread的可空 `element_target` 列使用相同官方JsonCodec/文本类型，保存严格类型化 `frame-element-v1` 元素位置快照：0至4层frame唯一id及包内encoded相对路径、末层唯一id/tag/普通文本提示与视口尺寸。该列与anchor互斥，历史行保持NULL。仅访客初建时与线程、首消息、领域事件及回执同事务保存，之后不可修改、跨修订迁移或用于权限判断。非空值的固定顺序/长度前缀canonical纳入创建回执，省略/null沿用已发布旧指纹；JSON字段重排不改变语义。整库和完整行摘要自动包含新列，永久清理仍沿现线程生命周期，无新表、索引、后台队列或存储文件。
 
-省略/null锚点保持历史创建指纹，非空锚点以固定字段顺序加入语义指纹，再追加可选图片摘要；相同键不能把无位置请求改成有位置请求或改变几何。整行备份、摘要及永久清理沿现有线程图覆盖该列，不新增表、文件路径或存储格式；离线引用清单仍为v3。既有恢复结果不代表非空几何快照已专项验收，恢复副本应同时核对锚点与固定修订/页面的原归属。
+省略/null锚点保持历史创建指纹，非空锚点以固定字段顺序加入语义指纹，再追加可选图片摘要；相同键不能把无位置请求改成有位置请求或改变几何。整行备份、摘要及永久清理沿现有线程图覆盖该列，不新增表、文件路径或存储格式。既有恢复结果不代表非空几何快照已专项验收，恢复副本应同时核对锚点与固定修订/页面的原归属。
 
 p_review_message的单图字段为可空image_path、image_content_type、image_size、image_sha256、image_width、image_height；旧消息全部为null，部分缺失或损坏不构成读取授权。image_path只保存服务端生成的相对路径 `projects/{projectId}/review-images/{randomAttemptId}/image`，attempt为43字符随机值，不使用原文件名；实际格式、字节数、SHA-256和宽高来自验证后的原始PNG/JPEG。图片独立于不可变revision/site，不加入已发布manifest，不改变原型包hash或质量报告。
 
-访客初始投稿的单张图片保存在首条public消息的同一组字段中，线程、首消息、thread.created事件和创建回执同事务保存；创建回执仍关联线程，图片归属由首消息的实际引用确定。复用已有图片路径、读取与清理关系，没有新增表、列或存储清单格式，v3导出同样覆盖首消息图片。
+访客初始投稿的单张图片保存在首条public消息的同一组字段中，线程、首消息、thread.created事件和创建回执同事务保存；创建回执仍关联线程，图片归属由首消息的实际引用确定。复用已有图片路径、读取与清理关系，没有新增表、列或存储清单格式，图片清单同样覆盖首消息图片。
 
-软删随现有30天保留，身份/邀请/事件到期不删除消息图片。版本/项目永久清理在删除消息前，同事务登记review-image持久清理任务；文件删除在提交后重查全部原始消息引用，沿既有有界重试worker处理。明确失败与取消使用已有上传所有权补偿，未知事务结果不删除可能已提交的图片；进程突然退出可能留下未引用目录，应在停写副本以完整v3导出和显式离线修复核验，不称自动崩溃回收。
+软删随现有30天保留，身份/邀请/事件到期不删除消息图片。版本/项目永久清理在删除消息前，同事务登记review-image持久清理任务；文件删除在提交后重查全部原始消息引用，沿既有有界重试worker处理。明确失败与取消使用已有上传所有权补偿，未知事务结果不删除可能已提交的图片；进程突然退出可能留下未引用目录，应在停写副本以匹配实际结构的完整导出和显式离线修复核验，不称自动崩溃回收。
 
 BCrypt沿用有界FileWork，SMTP使用独立的四线程/全局64等待任务工作池，外部发送不持数据库锁。challenge先以不可验证的pending状态提交，SMTP受理后短事务重验分享才标记delivered；验证在锁内重查并原子消费，错误次数提交后才返回错误。未验证身份不创建challenge、不发送邮件，也不把SMTP失败当作验证通过。
 
@@ -295,7 +310,7 @@ EasyORM增补`p_share_visit`及`p_installation.statistics_started_at/statistics_
 
 访问表主键是服务端签名票据中的随机事件ID，列仅有`project_id/version_id/revision_id/share_id/visit_day/received_at`，不保存公开share token、accessKey、票据、IP、邮箱、指纹或访客身份。首次接收按固定`Asia/Shanghai`自然日写入，重放不改日期。官方EasyORM upsert的唯一键冲突忽略保证跨副本一次保存；数据库结构化COUNT/GROUP BY直接聚合，不使用内存累计、客户端全量计数或另一个日计数副本。查询先下推当前项目/角色/软删范围，索引`(visit_day,project_id)`和`version_id`支撑时间窗与永久清理。当前平台实际支持PostgreSQL；jOOQ统计渲染有PostgreSQL/H2映射，但不代表整个平台已经支持H2或其他数据库。
 
-既有维护周期每次最多删除500条早于“今天减34天”的事件，目标保留含今天的35个自然日；故障或积压可延迟物理删除，但统计窗口最多30天，不会返回到期事件。超过24小时的票据早已失效，不会因清理去重记录而重计。版本永久清理在原项目→版本锁/事务中先删除访问事件；软删期间保留事件但授权聚合隐藏，恢复不复活旧分享。备份须保留完整安装行及访问表，`tools/snapshot-db.sql`输出整表摘要而不输出密钥；存储引用清单仍为v3，统计没有文件资源。没有采集的上线前历史明确未知，不自动补零或从HTTP日志回填。
+既有维护周期每次最多删除500条早于“今天减34天”的事件，目标保留含今天的35个自然日；故障或积压可延迟物理删除，但统计窗口最多30天，不会返回到期事件。超过24小时的票据早已失效，不会因清理去重记录而重计。版本永久清理在原项目→版本锁/事务中先删除访问事件；软删期间保留事件但授权聚合隐藏，恢复不复活旧分享。备份须保留完整安装行及访问表，`tools/snapshot-db.sql`输出整表摘要而不输出密钥；统计没有文件资源，不改变清单格式。没有采集的上线前历史明确未知，不自动补零或从HTTP日志回填。
 
 
 ## Accepted installation credentials
@@ -327,7 +342,7 @@ EasyORM加法创建 `p_review_association`，不回填或改写原访客、线�
 
 授权和撤销在项目→版本锁下复验当前账号、项目范围、代次与CAS，关联操作回执与审计同事务。公开写入/附图最终落库和撤销使用相同锁顺序；撤销先提交后不能再提交新的关联回复或重放。历史作者、已提交回复及图片不因撤销改写或删除，回复作者保留实际目标邮箱访客。
 
-整库备份必须包含新表及相关 `p_creation_receipt`，与原评审数据和文件保持同窗口；新增表不改变v3文件引用格式。软删阻断访问并保留审计，只有授权的项目/版本永久清理才有界删除该范围的关联与创建/撤销回执，不误删其他项目。此保留期不随八小时访客或30天事件清理缩短。
+整库备份必须包含新表及相关 `p_creation_receipt`，与原评审数据和文件保持同窗口；新增表不改变文件引用格式。软删阻断访问并保留审计，只有授权的项目/版本永久清理才有界删除该范围的关联与创建/撤销回执，不误删其他项目。此保留期不随八小时访客或30天事件清理缩短。
 
 恢复诊断将人工授权作为第十张评审相关表处理，但不套用九张历史评审表的到期删除规则。来源未验证身份行可以已经到期清理，来源线程与原作者标识仍须保持；目标邮箱身份须存在并属于同项目。目标停用、配置代次变化或分享失效可使保留审计不再授予访问，不因此视为数据库关系损坏，也不在恢复中重置这些状态。
 
@@ -343,7 +358,7 @@ EasyORM增量创建 `p_copy_snapshot` 与 `p_copy_entry`，不回填旧版本、
 
 当前业务图共23张 `p_*` 表：安装、项目、成员、内部预览会话、逻辑版本、修订、工作项、分享，九张历史评审表与人工授权审计，访问事件、文案快照/条目、创建回执及文件清理队列。整库备份另保留系统用户、角色、权限、菜单和配置数据，不把比较清单当成选表备份指令。`tools/snapshot-db.sql` 保留原分类摘要，并输出所有现存业务表的整行摘要及覆盖清单，包含回执fingerprint/create_time和私有审计字段的摘要；不输出原文或凭据。旧schema缺表时仍可诊断，覆盖不足不能作为当前发行通过结果。
 
-`preflight-db.sql` 与v3存储引用导出认可非空修订回执的实际version、thread、message或association资源关系，检查相应项目/版本/修订范围。人工授权另检查来源线程/分享及目标邮箱身份归属；访问记录保留实际历史修订，不强行等于分享后来选择的目标；文案快照核对固定manifest、页面和原文件摘要，条目核对同snapshot及完整页面范围。无修订的历史或项目回执继续保持原解释，不从摘要主键猜测操作类型。
+`preflight-db.sql` 与存储引用导出认可非空修订回执的实际version、thread、message或association资源关系，检查相应项目/版本/修订范围。人工授权另检查来源线程/分享及目标邮箱身份归属；访问记录保留实际历史修订，不强行等于分享后来选择的目标；文案快照核对固定manifest、页面和原文件摘要，条目核对同snapshot及完整页面范围。无修订的历史或项目回执继续保持原解释，不从摘要主键猜测操作类型。
 
 隔离工具在停写后取得确定性行摘要和全部文件hash，在新数据库启动应用前严格逐行对比；完整回执不能只比resource/revision绑定。启动后只接受启动前已登记的到期行身份和本次待办文件差集，长期授权审计、线程、消息、工作项和文案必须保持。访问事件的35自然日保留与统计30天窗口分别核验，重放仍有效的原事件票据不能新增访问。隔离SQL定龄用于验证到期分支，不表示真实生产历史已被演练；当前版本恢复也不等于旧schema升级验收。
 
@@ -366,7 +381,7 @@ The search request does not read original document files, extract missing text, 
 
 EasyORM仅增补 `p_element_description`、索引 `(revision_id,page_id,created_at,id)` 和 `version_id`，不回填旧页面或改写旧表。每行包含固定 `project_id/version_id/revision_id/page_id`，普通文本 `title/purpose/input_rules/permission_rules/navigation_rules/notes`、可空的JSON编码 `anchor`、独立 `config_version/created_at/updated_at`。几何仅保存根文档快照，不是DOM标识；新修订不会复制说明。软删除阻止访问，恢复后仍属原固定修订；版本30天到期永久清理时，同事务清除说明及归属该版本的持久回执。人工删除说明仍保留回执，防止旧创建键复活记录。
 
-数据库备份和完整业务表核对包含非空说明的全部字段；`element_descriptions` 与 `business_rows_p_element_description` 记录数量/完整行摘要，不输出标题、正文或几何。存储引用导出在当前schema使用 `formatVersion:5`，新增可选 `elementDescriptionReferencesChecked`：true只证明项目/版本/修订与清单真实叶子页关联已核验，不证明业务说明正确或几何仍可定位；旧报告缺该标记不能作为新增表已核验的证据。
+数据库备份和完整业务表核对包含非空说明的全部字段；`element_descriptions` 与 `business_rows_p_element_description` 记录数量/完整行摘要，不输出标题、正文或几何。存储引用导出新增可选 `elementDescriptionReferencesChecked`：true只证明项目/版本/修订与清单真实叶子页关联已核验，不证明业务说明正确或几何仍可定位；旧报告缺该标记不能作为新增表已核验的证据。
 
 ## 固定修订正式决策
 
@@ -376,7 +391,7 @@ EasyORM仅新增 `p_revision_approval`，不改写旧修订或回填“已批准
 
 原 `p_revision` 已含完整不可变内容摘要及存储引用，正式发布不再复制HTML、创建逻辑版本或重新计额。批准和发布不跨修订继承；作者停用或撤员不抹除已存姓名快照。没有外部工作流、通知、访客新身份或审批阶段数据。
 
-新增表加入整库备份、恢复与完整行摘要图；`tools/snapshot-db.sql` 的 `revision_approvals` 和 `business_rows_p_revision_approval` 只输出数量/整行摘要，不输出姓名或备注。存储引用导出保持原formatVersion4/sourceSchema语义，新增可选 `approvalReferencesChecked`；true表示新表固定范围、决策结果及同范围有效指针被检查，不证明人工批准的业务正确性。缺标记的旧报告不覆盖新增表。预检也检查这些引用，不要求历史作者仍活跃。
+新增表加入整库备份、恢复与完整行摘要图；`tools/snapshot-db.sql` 的 `revision_approvals` 和 `business_rows_p_revision_approval` 只输出数量/整行摘要，不输出姓名或备注。存储引用导出新增可选 `approvalReferencesChecked`；true表示新表固定范围、决策结果及同范围有效指针被检查，不证明人工批准的业务正确性。缺标记的旧报告不覆盖新增表。预检也检查这些引用，不要求历史作者仍活跃。
 
 软删除保留记录并阻断访问；现有保留期内恢复可读原历史。到期版本/项目永久清理同事务删除正式决策和原范围回执；发布不pin资源，不构成永久归档承诺。回滚保留新表，不得让不认识该表的旧清理或恢复工具继续写入/清理此数据图。
 
@@ -390,7 +405,7 @@ EasyORM纯新增 `p_demo_script`，恰有13列：`id/project_id/version_id/revis
 
 软删除阻断脚本访问但保留数据，保留期内恢复仍属原修订。现有版本/项目到期永久清理在同事务删除脚本及版本回执，孤儿项目清理也包含脚本；脚本不pin旧文件，不承诺超出现有保留期归档。
 
-整库备份和表清单包含新表，`tools/snapshot-db.sql` 的 `demo_scripts` 及 `business_rows_p_demo_script` 保存计数/全行摘要，JSON正文或顺序变化也会改变摘要，不输出标题或正文。预检和存储引用导出验证精确范围、步骤结构/唯一ID及所有真实非目录页关联；formatVersion仍为4、sourceSchema保持不变，新增可选 `demoScriptReferencesChecked` 仅在新表存在并执行检查时为true。缺标记的旧报告不能证明脚本图已覆盖，标记也不证明人工讲解业务正确。无新文件引用，因此不改变文件修复的授权条件。
+整库备份和表清单包含新表，`tools/snapshot-db.sql` 的 `demo_scripts` 及 `business_rows_p_demo_script` 保存计数/全行摘要，JSON正文或顺序变化也会改变摘要，不输出标题或正文。预检和存储引用导出验证精确范围、步骤结构/唯一ID及所有真实非目录页关联；新增可选 `demoScriptReferencesChecked` 仅在新表存在并执行检查时为true。缺标记的旧报告不能证明脚本图已覆盖，标记也不证明人工讲解业务正确。无新文件引用，因此不改变文件修复的授权条件。
 
 ## 固定修订页面关系与追踪持久化
 
@@ -410,7 +425,7 @@ EasyORM新增`p_design_token_package`及修订列表、版本/项目清理索引
 
 项目/版本软删保留包/原文件/回执，恢复仍同ID/hash；永久图事务内分批移除包并排队文件清理，沿现根用量释放机制。DB和原文件必须同窗口备份恢复；代码回退保留新增表/文件/回执，停止遗漏新图的旧永久清理器。
 
-当前schema存储导出formatVersion5、sourceSchema=`immutable-revisions-token-packages-v1`，增加tokenPackageReferencesChecked和tokenPackageEntries（project/version/revision/packageId、storagePath、size、sha256）。原entries/imageEntries/materialEntries保持；无包表的历史schema输出format4并标未检查。旧清单不能授权修复规范包目录。preflight/export核父归属、唯一规范路径、字节/hash/版本/计数/CAS/来源；快照将新增表全行纳入摘要，不打印私有来源或token正文。
+从 v5 起，存储导出增加tokenPackageReferencesChecked和tokenPackageEntries（project/version/revision/packageId、storagePath、size、sha256）。原entries/imageEntries/materialEntries保持；无包表的历史结构标为未检查。旧清单不能授权修复规范包目录。preflight/export核父归属、唯一规范路径、字节/hash/版本/计数/CAS/来源；快照将新增表全行纳入摘要，不打印私有来源或token正文。
 
 ## 固定页面组件代码卡持久化
 
@@ -422,7 +437,7 @@ EasyORM仅新增 `p_component_code_mapping` 的17列与两个索引；已有表�
 
 软删和恢复沿原策略保留代码卡/回执；永久版本图及孤项目图在既有事务删除代码卡和归属回执，不增加文件/配额/保留期。回滚代码保留新增表/行/回执并停止遗漏新表的旧永久清理器，数据回退应恢复同窗口整库与私有文件。
 
-整库与工具表清单纳入新表。`snapshot-db.sql` 的 `component_code_mapping` 和 `business_rows_p_component_code_mapping` 只输出数量/完整行摘要，任一私有片段、路径、指针、CAS变化都会影响摘要，不打印正文。preflight与存储引用导出验证固定范围/真实内容页、字段与指针形状；不要求历史F27行仍存在。当前导出使用formatVersion5/sourceSchema，新增可选`codeMappingReferencesChecked`仅在表存在且执行检查时为true；旧报告缺标记不能证明代码卡图已覆盖，此标记不证明备份实际恢复完成。
+整库与工具表清单纳入新表。`snapshot-db.sql` 的 `component_code_mapping` 和 `business_rows_p_component_code_mapping` 只输出数量/完整行摘要，任一私有片段、路径、指针、CAS变化都会影响摘要，不打印正文。preflight与存储引用导出验证固定范围/真实内容页、字段与指针形状；不要求历史F27行仍存在。导出新增可选`codeMappingReferencesChecked`仅在表存在且执行检查时为true；旧报告缺标记不能证明代码卡图已覆盖，此标记不证明备份实际恢复完成。
 
 ## 基本可用性研究及答卷
 
@@ -432,7 +447,7 @@ EasyORM仅增补元数据表`p_usability_study`与`p_usability_response`及索�
 
 每study+share+guest+grade派生一个稳定参与ID；200行上限含撤回，在权威锁内检查。明确同意才建行，草稿只供本人读取；提交不可改，撤回原子清空两答案数组与feedback，保留最少参与状态且不重新创建。成员只读提交结果，聚合只读未撤回提交。创建/更新/开放/关闭/删除及参与写入复用版本归属`p_creation_receipt`，回执与数据同事务；原键回放只返当前/missing，手动删研究不清版本回执。
 
-软删和恢复沿现有保留期保留研究/答卷/回执，永久版本图及孤项目图同事务先移除答卷再研究与范围回执；研究不新增文件、配额项、后台任务或独立保留期。整库备份与snapshot/preflight/export表图纳入两表，摘要不输出研究/答案正文或身份。存在研究表时存储清单为formatVersion6/sourceSchema=`immutable-revisions-usability-v1`，`usabilityReferencesChecked:true`只证明完整性检查覆盖，不证明同意有效、研究质量或恢复已验收。应用回退保留新增表/回执，并停止遗漏新图的旧清理与恢复工具。
+软删和恢复沿现有保留期保留研究/答卷/回执，永久版本图及孤项目图同事务先移除答卷再研究与范围回执；研究不新增文件、配额项、后台任务或独立保留期。整库备份与snapshot/preflight/export表图纳入两表，摘要不输出研究/答案正文或身份。研究表从 v6 起纳入存储清单，`usabilityReferencesChecked:true`只证明完整性检查覆盖，不证明同意有效、研究质量或恢复已验收。应用回退保留新增表/回执，并停止遗漏新图的旧清理与恢复工具。
 
 ## 固定修订私有视频
 

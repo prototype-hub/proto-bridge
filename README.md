@@ -28,7 +28,7 @@ PrototypeHub 面向产品经理、UI/UX 设计师、研发与测试团队，将�
 
 ## 快速开始
 
-以下步骤使用 **PostgreSQL + 本地文件存储**，先运行后端，再连接配套前端；不需要先部署 Redis 或 Elasticsearch。需要 JDK 21、Docker Engine/Desktop；构建前端还需要 Node.js 22.12+、pnpm 9.0.6。后端使用仓库自带的 Maven Wrapper，无需另装 Maven。示例命令在 Bash 中执行。
+以下步骤使用 **PostgreSQL + 本地文件存储**，先运行后端，再连接配套前端；不需要先部署 Redis 或 Elasticsearch。需要 JDK 21、Docker Engine/Desktop；前端 Node.js 版本和 pnpm 版本以配套仓库 `package.json` 的 `engines.node` 和 `packageManager` 为准。后端使用仓库自带的 Maven Wrapper，无需另装 Maven。示例命令在 Bash 中执行。
 
 ### 1. 获取代码并启动 PostgreSQL
 
@@ -284,7 +284,7 @@ ES_PASSWORD: '<Elasticsearch 密码>'
 export FRONTEND_DIR="/path/to/proto-bridge-ui"
 cd "$FRONTEND_DIR"
 corepack enable
-corepack prepare pnpm@9.0.6 --activate
+corepack prepare "$(node -p 'require("./package.json").packageManager')" --activate
 pnpm install --frozen-lockfile
 ```
 

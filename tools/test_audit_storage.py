@@ -56,7 +56,11 @@ class StorageAuditTest(unittest.TestCase):
         manifest['coverEntries'] = [{'projectId': 'project', 'storagePath': path.relative_to(self.root).as_posix()}]
         stale = dict(manifest)
         del stale['coverReferencesChecked']
-        self.assertEqual(2, self.run_audit(stale, repair=True).returncode)
+        result = self.run_audit(stale, repair=True)
+        self.assertEqual(2, result.returncode)
+        self.assertIn('coverReferencesChecked', result.stderr)
+        self.assertNotIn('format version 3', result.stderr)
+        self.assertTrue(self.paths['orphan'].exists())
         self.assertTrue(path.exists())
         self.assertEqual(2, self.run_audit(dict(manifest, formatVersion=7), repair=True).returncode)
         self.assertTrue(path.exists())

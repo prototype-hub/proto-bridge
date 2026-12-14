@@ -802,6 +802,12 @@ public class PrototypeRevisionVideoService {
     /** 父资源永久清理事务内分批删除引用和登记清理；软删保留视频与原字节。 */
     private Mono<Void> purge(String field, String id) {
         return videos.createQuery()
+                .select(
+                        PrototypeRevisionVideoEntity::getId,
+                        PrototypeRevisionVideoEntity::getProjectId,
+                        PrototypeRevisionVideoEntity::getVersionId,
+                        PrototypeRevisionVideoEntity::getStoragePath,
+                        PrototypeRevisionVideoEntity::getCaptionStoragePath)
                 .where(field, id)
                 .paging(0, 100)
                 .fetch()

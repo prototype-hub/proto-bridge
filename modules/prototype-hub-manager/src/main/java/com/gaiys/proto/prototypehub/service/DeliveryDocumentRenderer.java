@@ -66,7 +66,7 @@ public class DeliveryDocumentRenderer {
                 req.getChecks());
     }
 
-    private String fingerprint(
+    String fingerprint(
             String project, String version, String revision, String locale, Sources source)
             throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -110,8 +110,12 @@ public class DeliveryDocumentRenderer {
             field(text, zh ? "来源名称" : "Source name", row.getSourceName());
             field(text, zh ? "来源地址" : "Source URL", row.getSourceUrl());
             field(text, zh ? "来源备注" : "Source notes", row.getSourceNotes());
-            if (source.request().getMaterials().get(n).isIncludeText())
+            if (source.request().getMaterials().get(n).isIncludeText()) {
                 field(text, zh ? "已提取正文" : "Existing extracted text", row.getTextContent());
+                // 单份提取结果可达 20 万码点，避免把多份超限正文全部拼入同一页。
+                if (text.length() > 20000 && text.toString().strip().length() > 20000)
+                    throw DeliveryDocumentRequests.limit();
+            }
         }
         for (var row : source.checks()) {
             section(text, (zh ? "人工自测：" : "Manual check: ") + row.getTitle());
@@ -152,15 +156,18 @@ public class DeliveryDocumentRenderer {
         long bytes =
                 DeliveryDocumentRequests.bytes(doc.title())
                         + DeliveryDocumentRequests.bytes(doc.introduction());
-        for (var page : doc.pages()) {
-            bytes +=
-                    DeliveryDocumentRequests.bytes(page.name())
-                            + DeliveryDocumentRequests.bytes(page.path())
-                            + DeliveryDocumentRequests.bytes(page.body());
-            for (var image : page.images())
-                bytes += DeliveryDocumentRequests.bytes(image.getCaption());
-        }
+        for (var page : doc.pages()) bytes = addPageBytes(bytes, page);
         if (bytes > DeliveryDocumentRequests.MAX_TEXT_BYTES) throw DeliveryDocumentRequests.limit();
+    }
+
+    long addPageBytes(long bytes, DeliveryDocumentResponse.Page page) {
+        bytes +=
+                DeliveryDocumentRequests.bytes(page.name())
+                        + DeliveryDocumentRequests.bytes(page.path())
+                        + DeliveryDocumentRequests.bytes(page.body());
+        for (var image : page.images()) bytes += DeliveryDocumentRequests.bytes(image.getCaption());
+        if (bytes > DeliveryDocumentRequests.MAX_TEXT_BYTES) throw DeliveryDocumentRequests.limit();
+        return bytes;
     }
 
     public byte[] export(DeliveryDocumentResponse doc, Map<String, byte[]> images, String format)
