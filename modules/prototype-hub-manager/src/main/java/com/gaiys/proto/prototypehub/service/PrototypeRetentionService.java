@@ -37,6 +37,8 @@ import org.hswebframework.ezorm.rdb.mapping.ReactiveRepository;
 import org.hswebframework.ezorm.rdb.operator.dml.query.SortOrder;
 import org.hswebframework.web.api.crud.entity.QueryParamEntity;
 import org.hswebframework.web.crud.query.QueryHelper;
+import org.springframework.boot.availability.ApplicationAvailability;
+import org.springframework.boot.availability.ReadinessState;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.reactive.TransactionalOperator;
@@ -60,6 +62,7 @@ public class PrototypeRetentionService {
     private final ReactiveRepository<PrototypeProjectTagEntity, String> projectTags;
     private final ReactiveRepository<PrototypeProjectFavoriteEntity, String> projectFavorites;
     private final List<PrototypeContentProvider> providers;
+    private final ApplicationAvailability availability;
     private final PrototypeInstallationService installations;
     private final FileCleanupService cleanup;
     private final TransactionalOperator transactions;
@@ -95,6 +98,15 @@ public class PrototypeRetentionService {
     /** 沿用现有Spring调度和周期，不新增线程池、内存队列或运维MBean。 */
     @Scheduled(fixedDelayString = "${prototype-hub.cleanup.interval-ms:30000}")
     public Mono<Void> maintain() {
+        // Spring 只组装一次调度 Publisher，首次订阅可能早于安装记录初始化。每轮都要重查就绪状态。
+        return Mono.defer(
+                () ->
+                        availability.getReadinessState() == ReadinessState.ACCEPTING_TRAFFIC
+                                ? maintainReady()
+                                : Mono.empty());
+    }
+
+    private Mono<Void> maintainReady() {
         return purgeExpired()
                 .onErrorResume(
                         error -> {
