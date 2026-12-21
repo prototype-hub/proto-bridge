@@ -335,6 +335,10 @@
     </build>
     <profiles>
         <profile>
+            <id>document</id>
+            <modules><module>modules/prototype-document-manager</module></modules>
+        </profile>
+        <profile>
             <id>design</id>
             <modules><module>modules/prototype-design-manager</module></modules>
         </profile>

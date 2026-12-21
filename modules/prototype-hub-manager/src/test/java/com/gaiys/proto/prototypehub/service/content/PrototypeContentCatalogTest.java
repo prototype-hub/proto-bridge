@@ -9,6 +9,24 @@ import org.junit.jupiter.api.Test;
 
 class PrototypeContentCatalogTest {
     @Test
+    void unavailableExtensionsRemainIdentifiableWithoutAllowingNewImports() {
+        var provider = mock(PrototypeContentProvider.class);
+        when(provider.projectType()).thenReturn("fixture");
+        when(provider.extension()).thenReturn(".sample");
+        var catalog = new PrototypeContentCatalog();
+        assertThrows(
+                IllegalStateException.class, () -> catalog.register(List.of(provider, provider)));
+        catalog.register(List.of(provider));
+        assertSame(provider, catalog.require("fixture"));
+        assertTrue(
+                catalog.types().stream()
+                        .anyMatch(type -> type.value().equals("fixture") && type.available()));
+        catalog.register(List.of());
+        assertEquals("fixture", PrototypeContentCatalog.canonical("fixture"));
+        assertThrows(PrototypeHubException.class, () -> catalog.require("fixture"));
+    }
+
+    @Test
     void legacyTypeAndAbsentOptionalProviderKeepPrototypeAvailable() {
         var catalog = new PrototypeContentCatalog();
         assertEquals("prototype", PrototypeContentCatalog.canonical(null));
@@ -36,8 +54,9 @@ class PrototypeContentCatalogTest {
                 PrototypeHubException.class, () -> catalog.validate("ui_design", "prototype.zip"));
         assertThrows(
                 PrototypeHubException.class, () -> catalog.validate("prototype", "design.fig"));
+        assertThrows(PrototypeHubException.class, () -> catalog.require("arbitrary"));
         assertThrows(
-                PrototypeHubException.class, () -> PrototypeContentCatalog.canonical("arbitrary"));
+                PrototypeHubException.class, () -> PrototypeContentCatalog.canonical("../bad"));
         verify(provider, never()).importFiles(any(), any());
     }
 }

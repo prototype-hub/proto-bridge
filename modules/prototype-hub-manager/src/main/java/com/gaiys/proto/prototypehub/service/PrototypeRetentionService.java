@@ -25,6 +25,8 @@ import com.gaiys.proto.prototypehub.entity.PrototypeUsabilityStudyEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeViewportCheckEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeWorkItemEntity;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;
@@ -57,7 +59,7 @@ public class PrototypeRetentionService {
     private final ReactiveRepository<PrototypeProjectMemberEntity, String> members;
     private final ReactiveRepository<PrototypeProjectTagEntity, String> projectTags;
     private final ReactiveRepository<PrototypeProjectFavoriteEntity, String> projectFavorites;
-    private final PrototypeProjectAccessService access;
+    private final List<PrototypeContentProvider> providers;
     private final PrototypeInstallationService installations;
     private final FileCleanupService cleanup;
     private final TransactionalOperator transactions;
@@ -372,17 +374,33 @@ public class PrototypeRetentionService {
         return Mono.just(false);
     }
 
+    /** 扩展未安装时不能触发其删除监听器，保留项目与版本供重新安装后清理。 */
+    private boolean canPurge(PrototypeProjectEntity project) {
+        String type = project.getProjectType();
+        return PrototypeContentCatalog.isLegacyPackage(type)
+                || providers.stream().anyMatch(provider -> provider.projectType().equals(type));
+    }
+
     /** 维护操作不要求父项目活动或存在；取得同样锁序后重读，恢复赢得锁时绝不删除其文件。 */
     public Mono<Boolean> purgeVersion(String id) {
         return versions.findById(id)
+                .filterWhen(
+                        found ->
+                                projects.createQuery()
+                                        .select(
+                                                PrototypeProjectEntity::getId,
+                                                PrototypeProjectEntity::getProjectType)
+                                        .where(PrototypeProjectEntity::getId, found.getProjectId())
+                                        .forUpdate()
+                                        .fetchOne()
+                                        .map(this::canPurge)
+                                        .defaultIfEmpty(true))
                 .flatMap(
                         found ->
-                                access.tryLockProject(found.getProjectId())
-                                        .then(
-                                                versions.createQuery()
-                                                        .where(PrototypeVersionEntity::getId, id)
-                                                        .forUpdate()
-                                                        .fetchOne()))
+                                versions.createQuery()
+                                        .where(PrototypeVersionEntity::getId, id)
+                                        .forUpdate()
+                                        .fetchOne())
                 .filter(version -> expired(version.getDeletedTime(), System.currentTimeMillis()))
                 .flatMap(
                         version ->
@@ -538,6 +556,7 @@ public class PrototypeRetentionService {
                 .forUpdate()
                 .fetchOne()
                 .filter(project -> expired(project.getDeletedTime(), System.currentTimeMillis()))
+                .filter(this::canPurge)
                 .flatMap(
                         project ->
                                 versions.createQuery()

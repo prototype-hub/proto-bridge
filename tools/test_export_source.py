@@ -61,6 +61,7 @@ class SourceExportTest(unittest.TestCase):
         clean = manifest('clean')
         self.assertIn(public, {row['path'] for row in clean})
         for name in ('modules/local/src/Example.java', 'modules/local/.gitignore',
+                     'modules/prototype-document-manager/src/Example.java',
                      'components/local/README.md', 'doc/public/draft.md', 'AGENTS.md'):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)

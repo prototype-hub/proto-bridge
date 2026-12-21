@@ -1,6 +1,7 @@
 package com.gaiys.proto.prototypehub.service.content;
 
 import java.nio.file.Path;
+import org.springframework.http.codec.multipart.FilePart;
 
 /**
  * Optional content importer. Called only on FileWork after project EDIT authorization. Providers
@@ -14,6 +15,18 @@ public interface PrototypeContentProvider {
     String labelKey();
 
     String extension();
+
+    /** Restrict the source before any bytes are read, e.g. to server-produced snapshots. */
+    default boolean acceptsUpload(FilePart file) {
+        return true;
+    }
+
+    /** Optional entry using the existing project menu permissions. */
+    default Menu menu() {
+        return null;
+    }
+
+    record Menu(String component, String name, String nameEn) {}
 
     Imported importFiles(Path source, Path site) throws Exception;
 

@@ -275,7 +275,8 @@ public class PrototypeRevisionMaterialService {
 
     private Mono<RevisionMaterialResponse> createSource(
             Scope scope, String key, RevisionMaterialSource source) {
-        return files.prototype(scope.revision())
+        return access.requireLegacyPackage(scope.project())
+                .then(files.prototype(scope.revision()))
                 .flatMap(
                         candidate ->
                                 locked(
@@ -327,7 +328,8 @@ public class PrototypeRevisionMaterialService {
                         revision.getProjectId(),
                         revision.getVersionId(),
                         revision);
-        return files.prototype(revision)
+        return access.requireLegacyPackage(scope.project())
+                .then(files.prototype(revision))
                 .map(
                         candidate ->
                                 Optional.of(
@@ -499,6 +501,11 @@ public class PrototypeRevisionMaterialService {
                                                         "error.prototype-hub.material_type_unsupported",
                                                         "PROTOTYPE_HUB_MATERIAL_TYPE_UNSUPPORTED"))
                                         : Mono.just(row))
+                .delayUntil(
+                        row ->
+                                "prototype".equals(row.getMaterialType())
+                                        ? access.requireLegacyPackage(row.getProjectId())
+                                        : Mono.empty())
                 .flatMap(files::read);
     }
 

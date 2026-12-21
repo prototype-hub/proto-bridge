@@ -46,6 +46,7 @@
     "third-party"
   ],
   "exclude": [
+    "modules/prototype-document-manager/**",
     "**/.DS_Store",
     "**/__pycache__/**",
     "**/AGENTS.md"

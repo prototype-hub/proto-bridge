@@ -19,7 +19,6 @@ import java.nio.file.Files;
 import java.security.DigestInputStream;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.function.Function;
@@ -400,6 +399,7 @@ public class PrototypeUploadService {
             String manifestSha256,
             PrototypeVersionEntity target) {
         return access.requireVersion(versionId, PrototypeProjectAccessService.Action.READ)
+                .delayUntil(version -> access.requireLegacyPackage(version.getProjectId()))
                 .flatMap(version -> revisions.requireManifest(version, revisionId))
                 .map(
                         fixed -> {
@@ -596,8 +596,7 @@ public class PrototypeUploadService {
                 .switchIfEmpty(Mono.error(() -> PrototypeHubException.missing("project")))
                 .flatMap(
                         project -> {
-                            content.validate(project.getProjectType(), file.filename());
-                            var provider = content.require(project.getProjectType());
+                            var provider = content.validateUpload(project.getProjectType(), file);
                             return storage.receive(file, paths.zip())
                                     .then(
                                             work.call(
@@ -1238,9 +1237,7 @@ public class PrototypeUploadService {
             throw PrototypeHubException.badRequest(
                     "error.prototype-hub.version_description_invalid",
                     "PROTOTYPE_HUB_VERSION_DESCRIPTION_INVALID");
-        if (file == null
-                || !(file.filename().toLowerCase(Locale.ROOT).endsWith(".zip")
-                        || file.filename().toLowerCase(Locale.ROOT).endsWith(".fig")))
+        if (file == null)
             throw PrototypeHubException.badRequest(
                     "error.prototype-hub.zip_required", "PROTOTYPE_HUB_ZIP_REQUIRED");
     }

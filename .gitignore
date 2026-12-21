@@ -34,3 +34,4 @@ doc/*
 /build-and-push-docker.sh
 
 /modules/prototype-design-manager/
+/modules/prototype-document-manager/
