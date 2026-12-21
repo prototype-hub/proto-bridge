@@ -18,6 +18,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeReviewThreadEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeReviewUnverifiedGuestEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeShareEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import com.gaiys.proto.system.configuration.initializer.AdministratorInitializer;
 import com.gaiys.proto.system.configuration.initializer.MenuStartupInitializer;
 import com.gaiys.proto.system.entity.MenuEntity;
@@ -132,21 +133,52 @@ class EasyormSchemaIntegrationTest {
                 scalar("SELECT row_to_json(u)::text FROM s_user u WHERE username='admin'"));
     }
 
+    private Set<Class<?>> registeredEntities() {
+        Set<Class<?>> types = new HashSet<>();
+        registrations.stream()
+                .flatMap(processor -> processor.getEntities().stream())
+                .map(EntityInfo::getEntityType)
+                .forEach(types::add);
+        return types;
+    }
+
+    /** 基础表数量独立于已装配扩展。每个升级阶段只排除该阶段刻意删除的表。 */
+    private void assertTables(int baseline, String... absent) throws SQLException {
+        Set<String> core = new HashSet<>();
+        Set<String> expected = new HashSet<>();
+        for (var type : registeredEntities()) {
+            String table = resolver.resolve(type).getName();
+            expected.add(table);
+            String owner = type.getPackageName();
+            if (owner.equals(PrototypeProjectEntity.class.getPackageName())
+                    || owner.equals(MenuEntity.class.getPackageName())
+                    || owner.startsWith("org.hswebframework.")) core.add(table);
+        }
+        assertEquals(55, core.size(), core.toString());
+        if (context.getBeansOfType(PrototypeContentProvider.class).isEmpty())
+            assertEquals(core, expected);
+        for (String table : absent) {
+            assertTrue(core.remove(table), table);
+            assertTrue(expected.remove(table), table);
+        }
+        assertEquals(baseline, core.size());
+        assertFalse(expected.contains("flyway_schema_history"));
+        assertEquals(
+                expected,
+                strings(
+                        "SELECT table_name FROM information_schema.tables WHERE"
+                                + " table_schema='public' AND table_type='BASE TABLE'"));
+    }
+
     @Test
     void coldStartCreatesEveryRegisteredEntityAndItsColumnsWithoutFlyway() throws Exception {
         assertTrue(properties.isAutoDdl());
         assertEquals("false", environment.getProperty("spring.flyway.enabled"));
         assertNull(getClass().getClassLoader().getResource("db/migration/V1__system_schema.sql"));
         assertNull(getClass().getClassLoader().getResource("db/migration/V2__protohub_schema.sql"));
-        Set<Class<?>> types = new HashSet<>();
-        registrations.stream()
-                .flatMap(processor -> processor.getEntities().stream())
-                .map(EntityInfo::getEntityType)
-                .forEach(types::add);
-        Set<String> expected = new HashSet<>();
-        for (Class<?> type : types) {
+        assertTables(55);
+        for (var type : registeredEntities()) {
             var mapping = resolver.resolve(type);
-            expected.add(mapping.getName());
             assertEquals("public", mapping.getSchema().getName());
             Set<String> columns =
                     strings(
@@ -160,13 +192,6 @@ class EasyormSchemaIntegrationTest {
                         columns.contains(column.getName()),
                         mapping.getName() + "." + column.getName());
         }
-        assertEquals(55, expected.size(), expected.toString());
-        assertEquals(
-                expected,
-                strings(
-                        "SELECT table_name FROM information_schema.tables WHERE"
-                                + " table_schema='public' AND table_type='BASE TABLE'"));
-        assertFalse(expected.contains("flyway_schema_history"));
         assertEquals(
                 "2000",
                 scalar(
@@ -191,28 +216,35 @@ class EasyormSchemaIntegrationTest {
                         "SELECT character_maximum_length::text FROM information_schema.columns"
                                 + " WHERE table_schema='public' AND table_name='s_autz_setting_info'"
                                 + " AND column_name='dimension_target'"));
-        assertEquals(
-                Set.of(
-                        "prototype-hub",
-                        "prototype-hub/Project",
-                        "prototype-hub/Recycle",
-                        "prototype-hub/Statistics",
-                        "prototype-hub/License",
-                        "prototype-hub/Search",
-                        "prototype-hub/Diagnostics",
-                        "system",
-                        "system/Basis",
-                        "system/User",
-                        "system/Department",
-                        "system/Role",
-                        "system/Menu",
-                        "system/Permission",
-                        "system/Dictionary",
-                        "system/Positions",
-                        "system/Log",
-                        "system/Log/Access",
-                        "system/Log/System"),
-                strings("SELECT code FROM s_menu"));
+        var codes =
+                new HashSet<>(
+                        Set.of(
+                                "prototype-hub",
+                                "prototype-hub/Project",
+                                "prototype-hub/Recycle",
+                                "prototype-hub/Statistics",
+                                "prototype-hub/License",
+                                "prototype-hub/Search",
+                                "prototype-hub/Diagnostics",
+                                "system",
+                                "system/Basis",
+                                "system/User",
+                                "system/Department",
+                                "system/Role",
+                                "system/Menu",
+                                "system/Permission",
+                                "system/Dictionary",
+                                "system/Positions",
+                                "system/Log",
+                                "system/Log/Access",
+                                "system/Log/System"));
+        for (var provider : context.getBeansOfType(PrototypeContentProvider.class).values()) {
+            var menu = provider.menu();
+            if (menu != null) assertTrue(codes.add("prototype-hub/" + menu.component()));
+            else if ("ui_design".equals(provider.projectType()))
+                assertTrue(codes.add("prototype-hub/Design"));
+        }
+        assertEquals(codes, strings("SELECT code FROM s_menu"));
         for (String table :
                 List.of(
                         "p_project",
@@ -291,18 +323,24 @@ class EasyormSchemaIntegrationTest {
                                     + table
                                     + " t WHERE id LIKE 'old-org-%'"));
         try {
-            assertEquals(
-                    "49",
-                    scalar(
-                            "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
+            assertTables(
+                    49,
+                    "p_component_code_mapping",
+                    "p_page_relation",
+                    "p_page_trace_context",
+                    "p_page_trace_decision",
+                    "p_project_tag",
+                    "p_project_favorite");
             synchronize(PrototypeProjectEntity.class);
             synchronize(PrototypeProjectTagEntity.class);
             synchronize(PrototypeProjectFavoriteEntity.class);
             synchronize(PrototypeProjectEntity.class);
-            assertEquals(
-                    "51",
-                    scalar(
-                            "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
+            assertTables(
+                    51,
+                    "p_component_code_mapping",
+                    "p_page_relation",
+                    "p_page_trace_context",
+                    "p_page_trace_decision");
             assertEquals(
                     "/existing-cover.png|1|2",
                     scalar(
@@ -347,15 +385,14 @@ class EasyormSchemaIntegrationTest {
                         PrototypePageTraceContextEntity.class,
                         PrototypePageTraceDecisionEntity.class);
         try {
-            assertEquals(
-                    "51",
-                    scalar(
-                            "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
+            assertTables(
+                    51,
+                    "p_component_code_mapping",
+                    "p_page_relation",
+                    "p_page_trace_context",
+                    "p_page_trace_decision");
             for (var type : types) synchronize(type);
-            assertEquals(
-                    "54",
-                    scalar(
-                            "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
+            assertTables(54, "p_component_code_mapping");
             assertEquals(
                     sourceBefore,
                     scalar(
@@ -408,15 +445,9 @@ class EasyormSchemaIntegrationTest {
                                     + table
                                     + " t WHERE id LIKE 'old-code-%'"));
         try {
-            assertEquals(
-                    "54",
-                    scalar(
-                            "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
+            assertTables(54, "p_component_code_mapping");
             synchronize(PrototypeComponentCodeMappingEntity.class);
-            assertEquals(
-                    "55",
-                    scalar(
-                            "SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"));
+            assertTables(55);
             for (var entry : previous.entrySet())
                 assertEquals(
                         entry.getValue(),
