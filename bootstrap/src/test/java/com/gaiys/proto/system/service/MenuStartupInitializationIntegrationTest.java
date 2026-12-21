@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gaiys.proto.ProtoBridgeApplication;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import com.gaiys.proto.system.configuration.initializer.MenuStartupInitializer;
 import com.gaiys.proto.system.entity.MenuEntity;
 import java.io.IOException;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -77,6 +79,7 @@ class MenuStartupInitializationIntegrationTest {
     @BeforeAll
     static void coldStartUsesPackagedJsonAndPreservesItOnRepeatedInitialization(
             @Autowired MenuService menus,
+            @Autowired ObjectProvider<PrototypeContentProvider> providers,
             @Autowired MenuStartupInitializationService initialization) {
         Set<String> expected =
                 Set.of(
@@ -102,11 +105,28 @@ class MenuStartupInitializationIntegrationTest {
         Map<String, MenuEntity> existing =
                 menus.createQuery().fetch().collectMap(MenuEntity::getId).block(TIMEOUT);
         assertNotNull(existing);
+        int total = expected.size();
+        // 已装配扩展应复用项目按钮与权限。单独校验这些入口后，仍精确比对内置菜单。
+        var project = existing.get("protohub");
+        assertNotNull(project);
+        for (var provider : providers) {
+            var menu = provider.menu();
+            if (menu == null && !"ui_design".equals(provider.projectType())) continue;
+            String component = menu == null ? "Design" : menu.component();
+            String slug = component.toLowerCase(Locale.ROOT);
+            var extension = existing.remove("prototype-hub-" + slug);
+            assertNotNull(extension, component);
+            assertEquals("prototype-hub/" + component, extension.getCode());
+            assertEquals("/prototype-hub/" + slug, extension.getUrl());
+            assertEquals(project.getButtons(), extension.getButtons());
+            assertEquals(project.getPermissions(), extension.getPermissions());
+            total++;
+        }
         assertEquals(expected, existing.keySet());
         assertEquals(43, existing.values().stream().mapToInt(row -> row.getButtons().size()).sum());
         assertFalse(
                 Boolean.TRUE.equals(initialization.initializeIfEmpty(unreadable()).block(TIMEOUT)));
-        assertEquals(19, menus.createQuery().count().block(TIMEOUT));
+        assertEquals(total, menus.createQuery().count().block(TIMEOUT));
         assertEquals("原型项目", existing.get("protohub").getName());
         assertEquals("基础配置", existing.get("system-basis").getName());
         assertEquals("用户管理", existing.get("system-user").getName());

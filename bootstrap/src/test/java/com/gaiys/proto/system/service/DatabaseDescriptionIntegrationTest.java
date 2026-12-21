@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.gaiys.proto.ProtoBridgeApplication;
 import com.gaiys.proto.prototypehub.entity.PrototypeShareEntity;
 import com.gaiys.proto.system.configuration.initializer.DatabaseDescriptionInitializer;
+import com.gaiys.proto.system.entity.MenuEntity;
 import io.swagger.v3.core.converter.AnnotatedType;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -117,7 +118,15 @@ class DatabaseDescriptionIntegrationTest {
                 .map(EntityInfo::getEntityType)
                 .filter(type -> type.getName().startsWith("com.gaiys.proto."))
                 .forEach(localTypes::add);
-        assertEquals(47, localTypes.size());
+        Set<String> corePackages =
+                Set.of(
+                        PrototypeShareEntity.class.getPackageName(),
+                        MenuEntity.class.getPackageName());
+        assertEquals(
+                47,
+                localTypes.stream()
+                        .filter(type -> corePackages.contains(type.getPackageName()))
+                        .count());
         Map<String, Set<String>> addedColumns =
                 Map.of(
                         "p_viewport_check",
@@ -215,7 +224,10 @@ class DatabaseDescriptionIntegrationTest {
         for (Class<?> type : localTypes) {
             var mapping = resolver.resolve(type);
             assertEquals(SCHEMA, mapping.getSchema().getName());
-            tables.add(mapping.getName());
+            // 扩展必须同样逐表逐列校验注释，基础清单只计算宿主实体。
+            boolean core = corePackages.contains(type.getPackageName());
+            if (core) tables.add(mapping.getName());
+            assertNotNull(type.getAnnotation(Schema.class), type.getName());
             assertEquals(
                     type.getAnnotation(Schema.class).description(),
                     comment(mapping.getName(), null),
@@ -236,7 +248,7 @@ class DatabaseDescriptionIntegrationTest {
                         column.getComment(),
                         comment(mapping.getName(), column.getName()),
                         type.getSimpleName() + "." + column.getName());
-                describedColumns++;
+                if (core) describedColumns++;
             }
         }
         assertEquals(
