@@ -35,6 +35,7 @@ public class PrototypeRevisionMigrationService {
     public Mono<RevisionMigrationResponse> migrate(String versionId, boolean apply) {
         return access.requireAdministrator()
                 .then(access.requireVersion(versionId, PrototypeProjectAccessService.Action.EDIT))
+                .delayUntil(before -> access.requireLegacyPackage(before.getProjectId()))
                 .flatMap(
                         before ->
                                 prepare(before)

@@ -324,4 +324,8 @@ MP4检查只证明支持范围内的容器/元数据合法，不证明完整解�
 
 ### Optional content modules
 
+An installed provider may supply a localized project menu. Startup adds missing entries only under the enabled built-in product tree, using the packaged project permissions. Existing routes, disabled or customized entries and role grants remain unchanged. Review role menu selections after installation. Removing a provider leaves its menu configuration and data intact. Check provider availability before enabling new writes.
+
+When a provider is missing, expired projects and versions of its type keep their files and capacity slots until the provider is reinstalled and its deletion listeners can run. Cleanup of prototype and UI design packages continues as before.
+
 The base application builds and runs without optional content modules. Clone/install a provider only when needed and follow that module's runtime/font/limit instructions. The opt-in `design` Maven profile wires an independently cloned `prototype-design-manager` into bootstrap; it is not part of the public source export. Runtime processors must keep original uploads outside their public `site`, verify output paths and resource limits, and never inherit platform credentials. The base private source slot remains `original.zip` regardless of the imported content format; backup the entire owned version directory together with the database, including optional revision metadata. Do not expose storage roots or export-job directories as public static directories.

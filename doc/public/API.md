@@ -933,6 +933,10 @@ expectedVersion是0–9007199254740991的精确JSON整数，multipart使用等�
 
 Projects expose immutable `projectType` (`prototype` by default for old data/clients). The authenticated project query endpoint `GET /prototype-hub/projects/_types` reports installed provider availability; creating an unavailable type is rejected explicitly. Existing multipart version endpoints delegate non-prototype content to an installed `PrototypeContentProvider` after project authorization, keeping the same capacity, receipt and immutable-revision lifecycle. Providers run bounded file work outside database locks.
 
+`GET /prototype-hub/projects`, `POST /prototype-hub/projects/_query` and `POST /prototype-hub/projects/_deleted/_query` accept an optional `projectType` query parameter. The server applies it within the authorized scope before counting and paging. Omitting it preserves the combined list. Filtering by `prototype` includes legacy null types. All retained project types share the installation project limit. Each project has the same logical version limit. Replacing an existing version keeps its slot.
+
+Providers may restrict writes to snapshots prepared by the extension. A matching filename alone does not authorize an upload. The original package copy, migration and prototype-source APIs remain limited to their existing project formats. Removing a provider preserves the stored project type, existing revisions and capacity usage.
+
 Share create/update responses additionally expose `allowDownload`; missing historical values deny optional public exports. Metadata updates that omit the field retain its existing value. `PublicShareResponse.projectType` allows a separately installed frontend viewer to route after the normal password grant; optional export endpoints must validate `requireRevisionDownloadAccess` on every request. This flag does not grant guests access to existing internal asset endpoints.
 
 

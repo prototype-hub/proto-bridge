@@ -131,6 +131,16 @@
     </build>
     <profiles>
         <profile>
+            <id>document</id>
+            <dependencies>
+                <dependency>
+                    <groupId>com.gaiys.proto.document</groupId>
+                    <artifactId>prototype-document-manager</artifactId>
+                    <version>${project.version}</version>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
             <id>design</id>
             <dependencies><dependency><groupId>com.gaiys.proto.design</groupId><artifactId>prototype-design-manager</artifactId><version>${project.version}</version></dependency></dependencies>
         </profile>

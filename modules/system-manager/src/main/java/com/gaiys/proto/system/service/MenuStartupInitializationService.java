@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gaiys.proto.system.entity.MenuEntity;
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import org.hswebframework.web.api.crud.entity.TransactionManagers;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.ClassPathResource;
@@ -94,6 +96,43 @@ public class MenuStartupInitializationService {
     }
 
     private Mono<Boolean> ensureBuiltInMenuIfMissing(String id, String code, String url) {
+        return ensureMenuIfMissing(id, code, url, builtInMenu(id));
+    }
+
+    /**
+     * Installed providers reuse the packaged project actions without inheriting any role grants.
+     */
+    public Mono<Boolean> ensureProjectMenuIfMissing(String component, String name, String nameEn) {
+        if (!component.matches("[A-Z][A-Za-z0-9]{0,31}"))
+            throw new IllegalArgumentException("Invalid project menu component");
+        String slug = component.toLowerCase(Locale.ROOT);
+        String id = "prototype-hub-" + slug;
+        String code = "prototype-hub/" + component;
+        String url = "/prototype-hub/" + slug;
+        return ensureMenuIfMissing(
+                id,
+                code,
+                url,
+                builtInMenu("protohub")
+                        .map(
+                                row -> {
+                                    row.setId(id);
+                                    row.setCode(code);
+                                    row.setComponentCode(code);
+                                    row.setUrl(url);
+                                    row.setName(name);
+                                    row.setI18nMessages(
+                                            Map.of(
+                                                    "name",
+                                                    Map.of(
+                                                            "zh_CN", name, "en_US", nameEn, "en",
+                                                            nameEn)));
+                                    return row;
+                                }));
+    }
+
+    private Mono<Boolean> ensureMenuIfMissing(
+            String id, String code, String url, Mono<MenuEntity> entry) {
         return Mono.defer(
                         () ->
                                 initializationLock
@@ -122,13 +161,15 @@ public class MenuStartupInitializationService {
                                                                                 count > 0
                                                                                         ? Mono.just(
                                                                                                 false)
-                                                                                        : insertBuiltInMenu(
-                                                                                                id)))
+                                                                                        : menus.save(
+                                                                                                        entry)
+                                                                                                .thenReturn(
+                                                                                                        true)))
                                         .defaultIfEmpty(false))
                 .as(transactions::transactional);
     }
 
-    private Mono<Boolean> insertBuiltInMenu(String id) {
+    private Mono<MenuEntity> builtInMenu(String id) {
         return Mono.fromCallable(() -> readMenus(new ClassPathResource(DEFAULT_RESOURCE)))
                 .subscribeOn(Schedulers.boundedElastic())
                 .map(
@@ -141,9 +182,7 @@ public class MenuStartupInitializationService {
                                         .orElseThrow(
                                                 () ->
                                                         new IllegalStateException(
-                                                                "Packaged built-in menu is missing")))
-                // 复用官方树保存补齐path/level，并保留已有父节点的展示配置。
-                .flatMap(row -> menus.save(Mono.just(row)).thenReturn(true));
+                                                                "Packaged built-in menu is missing")));
     }
 
     // Package-private resource seam keeps failure tests independent of the production classpath.

@@ -39,6 +39,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Flux;
@@ -99,8 +100,8 @@ public class PrototypeProjectController {
     @GetMapping
     @QueryAction
     @Operation(summary = "查询原型项目列表")
-    public Flux<ProjectResponse> list() {
-        return access.readableProjects();
+    public Flux<ProjectResponse> list(@RequestParam(required = false) String projectType) {
+        return access.readableProjects(projectType);
     }
 
     /** 已发布 GET 保留数组响应；分页、筛选和稳定排序由此入口在数据库内执行。 */
@@ -108,8 +109,9 @@ public class PrototypeProjectController {
     @QueryAction
     @Operation(summary = "按授权范围分页查询原型项目", description = "支持名称字面包含和稳定排序；越界页返回真实总数及空列表")
     public Mono<PagerResult<ProjectResponse>> query(
-            @Valid @RequestBody ProjectListQueryRequest input) {
-        return access.readableProjects(input);
+            @Valid @RequestBody ProjectListQueryRequest input,
+            @RequestParam(required = false) String projectType) {
+        return access.readableProjects(input, projectType);
     }
 
     /** Options share READ scope, independent of the currently selected list filters. */
@@ -154,8 +156,9 @@ public class PrototypeProjectController {
     @QueryAction
     @Operation(summary = "分页查询可恢复的已删除项目", description = "保留30天后自动彻底清理，清理成功前仍占项目额度；仅当前所有者或有效管理员可见")
     public Mono<PagerResult<ProjectResponse>> deleted(
-            @Valid @RequestBody PrototypeListQueryRequest input) {
-        return access.deletedProjects(input);
+            @Valid @RequestBody PrototypeListQueryRequest input,
+            @RequestParam(required = false) String projectType) {
+        return access.deletedProjects(input, projectType);
     }
 
     @PostMapping("/{id}/_restore")

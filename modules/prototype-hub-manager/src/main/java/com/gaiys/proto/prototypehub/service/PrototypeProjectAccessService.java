@@ -6,6 +6,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeShareEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.enums.ProjectRole;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
 import com.gaiys.proto.prototypehub.service.query.PrototypeScopeQuery;
 import com.gaiys.proto.prototypehub.web.request.PrototypeListQueryRequest;
 import com.gaiys.proto.prototypehub.web.response.ProjectCapabilities;
@@ -247,13 +248,17 @@ public class PrototypeProjectAccessService {
                                                         })));
     }
 
-    public Mono<PagerResult<ProjectResponse>> deletedProjects(PrototypeListQueryRequest request) {
+    public Mono<PagerResult<ProjectResponse>> deletedProjects(
+            PrototypeListQueryRequest request, String projectType) {
         return current()
                 .flatMap(
                         actor ->
                                 org.hswebframework.web.crud.query.QueryHelper.transformPageResult(
                                         scope.deletedProjects(
-                                                actor.userId(), actor.administrator(), request),
+                                                actor.userId(),
+                                                actor.administrator(),
+                                                request,
+                                                projectType),
                                         rows -> organization.enrich(rows, actor.userId())));
     }
 
@@ -280,6 +285,29 @@ public class PrototypeProjectAccessService {
 
     public Mono<PrototypeVersionEntity> requireVersion(String id, Action action) {
         return current().flatMap(actor -> requireVersion(actor, id, action, true));
+    }
+
+    /**
+     * Only the original package formats support legacy copy, migration and source declarations.
+     * Check persisted type after authorization even when the optional importer is absent.
+     */
+    Mono<Void> requireLegacyPackage(String projectId) {
+        return projects.createQuery()
+                .where(PrototypeProjectEntity::getId, projectId)
+                .isNull(PrototypeProjectEntity::getDeletedTime)
+                .fetch()
+                .singleOrEmpty()
+                .filter(
+                        project ->
+                                PrototypeContentCatalog.isLegacyPackage(project.getProjectType()))
+                .switchIfEmpty(
+                        Mono.error(
+                                () ->
+                                        new PrototypeHubException(
+                                                "error.prototype-hub.package_operation_unavailable",
+                                                "PROTOTYPE_HUB_CONTENT_UNAVAILABLE",
+                                                409)))
+                .then();
     }
 
     public Mono<PrototypeVersionEntity> requireVersion(
@@ -332,6 +360,10 @@ public class PrototypeProjectAccessService {
     }
 
     public Flux<ProjectResponse> readableProjects() {
+        return readableProjects(null);
+    }
+
+    public Flux<ProjectResponse> readableProjects(String projectType) {
         return current()
                 .flatMapMany(
                         actor -> {
@@ -339,7 +371,8 @@ public class PrototypeProjectAccessService {
                                 log.info(
                                         "Prototype administrator project scope query: actor={}",
                                         actor.userId());
-                            return scope.projects(actor.userId(), actor.administrator())
+                            return scope.projects(
+                                            actor.userId(), actor.administrator(), projectType)
                                     .buffer(100)
                                     .concatMap(rows -> organization.enrich(rows, actor.userId()))
                                     .concatMapIterable(rows -> rows);
@@ -347,7 +380,8 @@ public class PrototypeProjectAccessService {
     }
 
     /** 分页查询复用相同活跃账号和 ADMIN 例外，项目角色只收窄已授予的查询动作。 */
-    public Mono<PagerResult<ProjectResponse>> readableProjects(PrototypeListQueryRequest request) {
+    public Mono<PagerResult<ProjectResponse>> readableProjects(
+            PrototypeListQueryRequest request, String projectType) {
         return current()
                 .flatMap(
                         actor -> {
@@ -358,7 +392,10 @@ public class PrototypeProjectAccessService {
                             return org.hswebframework.web.crud.query.QueryHelper
                                     .transformPageResult(
                                             scope.projects(
-                                                    actor.userId(), actor.administrator(), request),
+                                                    actor.userId(),
+                                                    actor.administrator(),
+                                                    request,
+                                                    projectType),
                                             rows -> organization.enrich(rows, actor.userId()));
                         });
     }

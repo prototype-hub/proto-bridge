@@ -34,6 +34,7 @@ import com.gaiys.proto.prototypehub.service.PrototypeRevisionService;
 import com.gaiys.proto.prototypehub.service.PrototypeStorageService;
 import com.gaiys.proto.prototypehub.service.PrototypeUploadService;
 import com.gaiys.proto.prototypehub.service.PrototypeVersionService;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import com.gaiys.proto.prototypehub.service.license.PrototypeCapacityPolicy;
 import com.gaiys.proto.prototypehub.storage.builder.PrototypeManifestBuilder;
 import com.gaiys.proto.prototypehub.storage.copy.FixedSnapshotFiles;
@@ -203,6 +204,226 @@ class PrototypeHubCapacityIntegrationTest {
     @AfterAll
     static void removeFiles() throws IOException {
         SecureZipExtractor.deleteRecursively(FILES);
+    }
+
+    @Test
+    void optionalContentUsesProjectScopeSharedCapacityAndImmutableRevisions() throws IOException {
+        capacity.setProjectLimit("2");
+        capacity.setVersionLimit("1");
+        project();
+        var input = new ProjectRequest("Fixture", null, null, "fixture");
+        String id = asAdmin(projects.create(input, actor, "create")).block(TIMEOUT).getId();
+        assertEquals(id, asAdmin(projects.create(input, actor, "create")).block(TIMEOUT).getId());
+        expectCode(
+                asAdmin(projects.create(input("full"), actor)),
+                "PROTOTYPE_HUB_PROJECT_LIMIT_REACHED");
+        StepVerifier.create(
+                        access.actor(otherActor)
+                                .flatMap(
+                                        user ->
+                                                access.requireProject(
+                                                        user,
+                                                        id,
+                                                        PrototypeProjectAccessService.Action.EDIT,
+                                                        false)))
+                .expectErrorSatisfies(
+                        error ->
+                                assertEquals(
+                                        404,
+                                        assertInstanceOf(PrototypeHubException.class, error)
+                                                .getStatus()))
+                .verify(TIMEOUT);
+
+        var body = new MultipartBodyBuilder();
+        body.part("versionName", "raw upload");
+        body.part("file", new ByteArrayResource(new byte[] {1})).filename("fixture.sample");
+        JsonNode rejected =
+                response(
+                        client.post()
+                                .uri("/prototype-hub/projects/" + id + "/versions")
+                                .header("X-Access-Token", admin)
+                                .body(BodyInserters.fromMultipartData(body.build()))
+                                .exchange(),
+                        400);
+        assertEquals("PROTOTYPE_HUB_CONTENT_FILE_REQUIRED", rejected.path("code").asText());
+        assertEquals(0, versions.usage(id).block(TIMEOUT).versions().used());
+        var original =
+                asAdmin(uploads.upload(id, "first", null, fixture("one"), actor, "v1"))
+                        .block(TIMEOUT);
+        expectCode(
+                asAdmin(uploads.upload(id, "extra", null, fixture("two"), actor, "v2")),
+                "PROTOTYPE_HUB_VERSION_LIMIT_REACHED");
+        var changed =
+                asAdmin(
+                                uploads.update(
+                                        original.getId(),
+                                        "second",
+                                        null,
+                                        fixture("two"),
+                                        original.getCurrentRevisionId()))
+                        .block(TIMEOUT);
+        assertNotEquals(original.getCurrentRevisionId(), changed.getCurrentRevisionId());
+        assertEquals(1, versions.usage(id).block(TIMEOUT).versions().used());
+        assertEquals(
+                "one",
+                Files.readString(
+                        FILES.resolve(original.getStoragePath()).resolveSibling("original.zip")));
+        assertEquals(
+                "two",
+                Files.readString(
+                        FILES.resolve(changed.getStoragePath()).resolveSibling("original.zip")));
+        expectCode(
+                asAdmin(revisionMigration.migrate(changed.getId(), true)),
+                "PROTOTYPE_HUB_CONTENT_UNAVAILABLE");
+        var fixed = revisions.current(changed).block(TIMEOUT);
+        expectCode(
+                asAdmin(
+                        uploads.createFromSnapshot(
+                                changed.getId(),
+                                fixed.getId(),
+                                fixed.getManifestSha256(),
+                                "copy",
+                                null,
+                                "copy-key",
+                                Mono::empty,
+                                ignored -> Mono.empty())),
+                "PROTOTYPE_HUB_CONTENT_UNAVAILABLE");
+        response(
+                client.post()
+                        .uri(
+                                "/prototype-hub/versions/"
+                                        + changed.getId()
+                                        + "/revisions/"
+                                        + fixed.getId()
+                                        + "/materials/prototype-source")
+                        .header("X-Access-Token", admin)
+                        .bodyValue(Map.of("sourceName", "source", "clientRequestId", "source-key"))
+                        .exchange(),
+                409);
+        expectCode(
+                asAdmin(
+                        uploads.update(
+                                original.getId(),
+                                "stale",
+                                null,
+                                fixture("stale"),
+                                original.getCurrentRevisionId())),
+                "PROTOTYPE_HUB_VERSION_CONFLICT");
+    }
+
+    @Test
+    void missingProviderDefersExpiryWithoutBlockingOtherProjects() {
+        var held =
+                asAdmin(projects.create(new ProjectRequest("Held", null, null, "fixture"), actor))
+                        .block(TIMEOUT)
+                        .getId();
+        var version =
+                asAdmin(uploads.upload(held, "first", null, fixture("stored"), actor, "v1"))
+                        .block(TIMEOUT);
+        var empty = project();
+        var design = project();
+        var legacy = project();
+        asAdmin(deletion.deleteVersion(version.getId())).block(TIMEOUT);
+        ageVersion(version.getId());
+        for (var id : List.of(held, empty, design, legacy)) {
+            asAdmin(deletion.deleteProject(id)).block(TIMEOUT);
+            ageProject(id);
+        }
+
+        // Simulate a database restored after removing a provider, then reinstall it.
+        storedType(held, "absent");
+        storedType(empty, "absent");
+        storedType(design, "ui_design");
+        retention.purgeExpired().block(TIMEOUT);
+        assertNotNull(versions.findById(version.getId()).block(TIMEOUT));
+        assertTrue(
+                Files.exists(
+                        FILES.resolve(version.getStoragePath()).resolveSibling("original.zip")));
+        assertEquals(0, cleanup.createQuery().count().block(TIMEOUT));
+        assertNotNull(projects.findById(empty).block(TIMEOUT));
+        assertNull(projects.findById(design).block(TIMEOUT));
+        assertNull(projects.findById(legacy).block(TIMEOUT));
+        assertEquals(2, projects.countForCapacity().block(TIMEOUT));
+
+        storedType(held, "fixture");
+        storedType(empty, "fixture");
+        retention.purgeExpired().block(TIMEOUT);
+        assertNull(versions.findById(version.getId()).block(TIMEOUT));
+        assertNull(projects.findById(empty).block(TIMEOUT));
+        assertNotNull(projects.findById(held).block(TIMEOUT));
+        assertEquals(1, cleanup.createQuery().count().block(TIMEOUT));
+    }
+
+    private void storedType(String id, String type) {
+        projects.createUpdate()
+                .set(PrototypeProjectEntity::getProjectType, type)
+                .where(PrototypeProjectEntity::getId, id)
+                .execute()
+                .block(TIMEOUT);
+    }
+
+    @Test
+    void projectTypeFiltersApplyBeforePaginationAndRetainLegacyProjectsInTrash() {
+        var menus = context.getBean(com.gaiys.proto.system.service.MenuService.class);
+        var menu = menus.findById("prototype-hub-fixture").block(TIMEOUT);
+        assertNotNull(menu);
+        assertEquals("prototype-hub/Fixture", menu.getCode());
+        assertEquals("/prototype-hub/fixture", menu.getUrl());
+        assertEquals(
+                menus.findById("protohub").block(TIMEOUT).getPermissions(), menu.getPermissions());
+        var legacy = project();
+        database.sql("update p_project set project_type = null where id = :id")
+                .bind("id", legacy)
+                .fetch()
+                .rowsUpdated()
+                .block(TIMEOUT);
+        var first = project();
+        var fixture =
+                asAdmin(
+                                projects.create(
+                                        new ProjectRequest("Fixture", null, null, "fixture"),
+                                        actor))
+                        .block(TIMEOUT);
+        String base = "/prototype-hub/projects";
+        assertEquals(3, projectPage(base + "/_query").path("total").asInt());
+        var prototypePage = projectPage(base + "/_query?projectType=prototype");
+        assertEquals(2, prototypePage.path("total").asInt());
+        assertEquals(1, prototypePage.path("data").size());
+        assertEquals("prototype", prototypePage.path("data").get(0).path("projectType").asText());
+        var typed = projectPage(base + "/_query?projectType=fixture");
+        assertEquals(1, typed.path("total").asInt());
+        assertEquals(fixture.getId(), typed.path("data").get(0).path("id").asText());
+        asAdmin(deletion.deleteProject(first)).block(TIMEOUT);
+        asAdmin(deletion.deleteProject(fixture.getId())).block(TIMEOUT);
+        var deleted = projectPage(base + "/_deleted/_query?projectType=fixture");
+        assertEquals(1, deleted.path("total").asInt());
+        assertEquals(fixture.getId(), deleted.path("data").get(0).path("id").asText());
+        assertEquals(3, projects.countForCapacity().block(TIMEOUT));
+    }
+
+    private JsonNode projectPage(String uri) {
+        return response(
+                        client.post()
+                                .uri(uri)
+                                .header("X-Access-Token", admin)
+                                .bodyValue(Map.of("pageSize", 1))
+                                .exchange(),
+                        200)
+                .path("result");
+    }
+
+    private interface FixturePart extends FilePart {}
+
+    private static FilePart fixture(String content) {
+        var part = mock(FixturePart.class);
+        when(part.filename()).thenReturn("fixture.sample");
+        when(part.content())
+                .thenAnswer(
+                        ignored ->
+                                Flux.just(
+                                        new DefaultDataBufferFactory()
+                                                .wrap(content.getBytes(StandardCharsets.UTF_8))));
+        return part;
     }
 
     @ParameterizedTest(name = "project limit={0}, version limit={1}")
@@ -1414,6 +1635,44 @@ class PrototypeHubCapacityIntegrationTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class CapacityConfiguration {
+        @Bean
+        PrototypeContentProvider fixtureProvider() {
+            return new PrototypeContentProvider() {
+                @Override
+                public String projectType() {
+                    return "fixture";
+                }
+
+                @Override
+                public String labelKey() {
+                    return "fixture.project";
+                }
+
+                @Override
+                public String extension() {
+                    return ".sample";
+                }
+
+                @Override
+                public Menu menu() {
+                    return new Menu("Fixture", "测试", "Fixture");
+                }
+
+                @Override
+                public boolean acceptsUpload(FilePart file) {
+                    return file instanceof FixturePart;
+                }
+
+                @Override
+                public Imported importFiles(Path source, Path site) throws IOException {
+                    Files.createDirectories(site);
+                    Files.writeString(
+                            site.resolve("index.html"), "<html><body>Preview</body></html>");
+                    return new Imported("index.html", "{}");
+                }
+            };
+        }
+
         @Bean
         @Primary
         TestCapacityPolicy testCapacityPolicy() {
