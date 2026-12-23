@@ -7,6 +7,8 @@ import com.gaiys.proto.prototypehub.configuration.properties.PrototypeLicensePro
 import com.gaiys.proto.prototypehub.entity.PrototypeInstallationEntity;
 import com.gaiys.proto.prototypehub.service.PrototypeInstallationService;
 import com.gaiys.proto.prototypehub.service.PrototypeLicenseService;
+import com.gaiys.proto.prototypehub.service.license.PrototypeAdvancedFeaturePolicy;
+import com.gaiys.proto.prototypehub.service.license.PrototypeCapacityPolicy;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -15,6 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
@@ -76,6 +79,8 @@ class PrototypeLicenseIntegrationTest {
     @Autowired PrototypeInstallationService installations;
     @Autowired PrototypeLicenseService licenses;
     @Autowired PrototypeLicenseProperties trust;
+    @Autowired ObjectProvider<PrototypeCapacityPolicy> capacityPolicies;
+    @Autowired ObjectProvider<PrototypeAdvancedFeaturePolicy> featurePolicies;
     String admin, installation;
 
     @BeforeEach
@@ -185,10 +190,15 @@ class PrototypeLicenseIntegrationTest {
                                 .TRIAL_MILLIS,
                 receipt.path("endsAt").asLong());
         assertEquals(start, installations.current().block(TIMEOUT).getFirstTrialAcceptedAt());
+        var advanced = imported.path("status").path("advancedEntitlements");
+        boolean installed = featurePolicies.getIfAvailable() != null;
+        assertEquals(installed, advanced.required("moduleAvailable").booleanValue());
+        assertEquals(installed ? "trial" : "module_unavailable", advanced.path("status").asText());
         assertEquals(
-                "module_unavailable",
-                imported.path("status").path("advancedEntitlements").path("status").asText());
-        assertTrue(imported.path("status").path("advancedEntitlements").path("features").isEmpty());
+                installed
+                        ? trial.path("features")
+                        : PrototypeLicenseVerificationTest.MAPPER.createArrayNode(),
+                advanced.path("features"));
         assertEquals(
                 "unchanged",
                 upload(PrototypeLicenseVerificationTest.sign(trial)).path("result").asText());
@@ -203,7 +213,7 @@ class PrototypeLicenseIntegrationTest {
                 receipt.path("startedAt").asLong(),
                 licenses.current().block(TIMEOUT).trialActivation().startedAt());
         assertEquals(receipt, status().path("trialActivation"));
-        assertEquals(5, status().path("enforcedCapacity").path("projectLimit").asInt());
+        assertEnforcedCapacity(status());
     }
 
     @Test
@@ -247,7 +257,7 @@ class PrototypeLicenseIntegrationTest {
     }
 
     @Test
-    void atomicImportAndReplayKeepOriginalAcceptanceAndNeverExecuteClaims() {
+    void atomicImportAndReplayKeepOriginalAcceptanceAndRespectInstalledPolicy() {
         JsonNode first = upload(document(1));
         assertEquals("imported", first.path("result").asText());
         assertEquals("valid", first.path("status").path("status").asText());
@@ -255,9 +265,17 @@ class PrototypeLicenseIntegrationTest {
         assertEquals("unchanged", upload(document(1)).path("result").asText());
         assertEquals(accepted, status().path("acceptedCredential"));
         assertEquals(12, status().path("verifiedEntitlements").path("maxProjects").asInt());
-        assertEquals(5, status().path("enforcedCapacity").path("projectLimit").asInt());
+        assertEnforcedCapacity(status());
         assertFalse(status().path("verifiedEntitlements").has("orderId"));
         assertFalse(status().toString().contains("signature"));
+    }
+
+    private void assertEnforcedCapacity(JsonNode status) {
+        var capacity = status.path("enforcedCapacity");
+        boolean licensed = capacityPolicies.getIfAvailable() != null;
+        assertEquals(licensed ? "license" : "free", capacity.path("source").asText());
+        assertEquals(licensed ? 12 : 5, capacity.path("projectLimit").asInt());
+        assertEquals(licensed ? 20 : 5, capacity.path("versionLimit").asInt());
     }
 
     @Test
