@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.*;
@@ -11,6 +12,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.context.*;
@@ -28,6 +30,7 @@ import org.testcontainers.junit.jupiter.*;
             "proto.security.login-encryption-enabled=false"
         })
 @Testcontainers
+@Import(PrototypeHubCapacityIntegrationTest.FixtureConfiguration.class)
 class MenuAuthorizationIntegrationTest {
     @Container
     static final PostgreSQLContainer<?> DATABASE = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -150,6 +153,38 @@ class MenuAuthorizationIntegrationTest {
             if (!nested.isMissingNode()) return nested;
         }
         return com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+    }
+
+    @Test
+    void menuGrantsIsolateInstalledContentAndRevokeWritesOnTheSameSession(
+            @Autowired List<PrototypeContentProvider> providers) {
+        String projects = "/prototype-hub/projects";
+        String role = role();
+        String username = "content-" + key();
+        user(username, List.of(role));
+        String token = login(username);
+        for (var provider : providers) {
+            String type = provider.projectType();
+            if (provider.menu() == null && !"ui_design".equals(type)) continue;
+            String component = provider.menu() == null ? "Design" : provider.menu().component();
+            String menu = "prototype-hub-" + component.toLowerCase(Locale.ROOT);
+            grant(role, List.of(selection(menu, "add")));
+            assertTrue(find(own(token), "protohub").isMissingNode());
+            assertFalse(find(own(token), menu).isMissingNode());
+            var types = call("GET", projects + "/_types", token, null, 200);
+            assertEquals(List.of(type), types.findValuesAsText("value"));
+            call("POST", projects, token, Map.of("name", "Denied"), 403);
+            var input = Map.of("name", component, "projectType", type);
+            var project = call("POST", projects, token, input, 200);
+            String detail = projects + "/" + project.path("id").asText();
+            assertEquals(type, project.path("projectType").asText());
+            grant(role, List.of(selection(menu)));
+            call("GET", detail, token, null, 200);
+            call("PUT", detail, token, input, 403);
+            grant(role, List.of(selection("protohub", "add")));
+            call("GET", detail, token, null, 403);
+            assertEquals(0, call("GET", projects, token, null, 200).size());
+        }
     }
 
     @Test

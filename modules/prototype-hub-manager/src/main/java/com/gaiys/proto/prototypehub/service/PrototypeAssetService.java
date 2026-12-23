@@ -1,6 +1,7 @@
 package com.gaiys.proto.prototypehub.service;
 
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
 import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.storage.assets.PrototypeAssetFiles;
 import com.gaiys.proto.prototypehub.storage.assets.PrototypeAssetFiles.Format;
@@ -93,10 +94,8 @@ public class PrototypeAssetService {
         return access.actor(user)
                 .flatMap(
                         actor ->
-                                actor.authentication()
-                                                .hasPermission("prototype-hub-version", "query")
-                                        ? access.requireVersion(actor, version, Action.READ, false)
-                                        : Mono.error(PrototypeProjectAccessService.roleDenied()));
+                                PrototypeContentPermissions.requireVersion(
+                                        access, actor, version, Action.READ, false));
     }
 
     public Mono<Void> export(

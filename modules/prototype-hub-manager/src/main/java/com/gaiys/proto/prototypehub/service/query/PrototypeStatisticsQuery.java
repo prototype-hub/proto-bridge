@@ -40,7 +40,10 @@ public class PrototypeStatisticsQuery {
 
     public Mono<Long> projects(Actor actor) {
         return count(
-                context().select(DSL.count().as("n")).from(projects()).where(scope(actor, false)));
+                context()
+                        .select(DSL.count().as("n"))
+                        .from(projects())
+                        .where(scope(actor, "project")));
     }
 
     public Mono<Long> versions(Actor actor) {
@@ -51,7 +54,7 @@ public class PrototypeStatisticsQuery {
                         .join(projects())
                         .on(text("v", "project_id").eq(text("p", "id")))
                         .where(
-                                scope(actor, false)
+                                scope(actor, "version")
                                         .and(field("v", "deleted_time", Long.class).isNull())));
     }
 
@@ -107,7 +110,7 @@ public class PrototypeStatisticsQuery {
                         .join(projects())
                         .on(text("s", "project_id").eq(text("p", "id")))
                         .where(
-                                scope(actor, true)
+                                scope(actor, "share")
                                         .and(text("v", "project_id").eq(text("p", "id")))
                                         .and(field("v", "deleted_time", Long.class).isNull())
                                         .and(active)));
@@ -152,15 +155,20 @@ public class PrototypeStatisticsQuery {
     }
 
     private Condition eventScope(Actor actor, String from, String to) {
-        return scope(actor, true)
+        return scope(actor, "share")
                 .and(field("v", "deleted_time", Long.class).isNull())
                 .and(text("v", "project_id").eq(text("p", "id")))
                 .and(text("e", "visit_day").between(from, to));
     }
 
     /** 沿当前项目角色语义；viewer不能读取分享管理或其访问统计，即使有通用share查询动作。 */
-    private Condition scope(Actor actor, boolean shares) {
-        Condition active = field("p", "deleted_time", Long.class).isNull();
+    private Condition scope(Actor actor, String resource) {
+        boolean shares = "share".equals(resource);
+        var types = actor.readable(resource);
+        var type = text("p", "project_type");
+        Condition visible = type.in(types);
+        if (types.contains("prototype")) visible = visible.or(type.isNull());
+        Condition active = field("p", "deleted_time", Long.class).isNull().and(visible);
         if (actor.administrator()) return active;
         var member =
                 context()

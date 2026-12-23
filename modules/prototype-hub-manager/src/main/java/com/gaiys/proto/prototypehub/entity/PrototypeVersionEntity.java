@@ -35,6 +35,11 @@ public class PrototypeVersionEntity extends GenericEntity<String> {
     @Schema(description = "仅供幂等响应选择原成功快照，不参与数据库映射")
     private String responseRevisionId;
 
+    @Transient
+    @JsonIgnore
+    @Schema(description = "分页查询关联父项目的业务类型，不重复持久化")
+    private String projectType;
+
     @Column(name = "project_id", length = 64, nullable = false)
     @Schema(description = "版本所属的原型项目标识")
     private String projectId;

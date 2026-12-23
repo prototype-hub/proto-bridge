@@ -44,6 +44,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpMethod;
@@ -75,6 +76,7 @@ import reactor.core.scheduler.Schedulers;
             "prototype-hub.cleanup.interval-ms=3600000"
         })
 @Testcontainers
+@Import(PrototypeHubCapacityIntegrationTest.FixtureConfiguration.class)
 class PrototypeHubProjectAccessIntegrationTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static final String PASSWORD = UUID.randomUUID().toString();
@@ -307,6 +309,84 @@ class PrototypeHubProjectAccessIntegrationTest {
                 .map((row, metadata) -> row.get("hash", String.class))
                 .one()
                 .block(TIMEOUT);
+    }
+
+    @Test
+    void contentActionsFollowStoredParentsEvenForAnOwnerAndMixedGrants() {
+        String projects = "/prototype-hub/projects";
+        String versions = "/prototype-hub/versions";
+        var owner = actor(ALL_ACTIONS);
+        String first = project(owner, "Legacy").path("id").asText();
+        String second = project(owner, "Other").path("id").asText();
+        String version =
+                upload(owner.token(), second, null, "private", null, 200).path("id").asText();
+        var preview = preview(owner.token(), version);
+        sql("update p_project set project_type=null where id='" + first + "'");
+        sql("update p_project set project_type='fixture' where id='" + second + "'");
+
+        // A valid asset role and even a previously issued preview do not grant another type.
+        assertEquals(1, result(HttpMethod.GET, projects, owner.token(), null).size());
+        assertEquals(0, result(HttpMethod.GET, versions, owner.token(), null).size());
+        call(HttpMethod.GET, projects + "/" + second, owner.token(), null, 403);
+        call(HttpMethod.GET, versions + "/" + version, owner.token(), null, 403);
+        call(HttpMethod.GET, versions + "/" + version + "/shares", owner.token(), null, 403);
+        call(
+                HttpMethod.POST,
+                projects,
+                owner.token(),
+                Map.of("name", "Other", "projectType", "fixture"),
+                403);
+        runtime(preview, "index.html", 403);
+
+        var typed =
+                actor(
+                        Map.of(
+                                "prototype-hub-fixture-project", List.of("query", "save"),
+                                "prototype-hub-fixture-version", List.of("query"),
+                                "prototype-hub-fixture-share", List.of("query")));
+        member(first, typed, "editor");
+        member(second, typed, "editor");
+        String token = typed.token();
+        assertEquals(
+                second, result(HttpMethod.GET, projects, token, null).get(0).path("id").asText());
+        assertEquals(
+                1,
+                result(HttpMethod.POST, projects + "/_query", token, Map.of())
+                        .path("total")
+                        .asInt());
+        assertEquals(
+                1,
+                result(HttpMethod.GET, "/prototype-hub/statistics", token, null)
+                        .path("projectCount")
+                        .asInt());
+        result(HttpMethod.GET, versions + "/" + version, token, null);
+        result(HttpMethod.GET, versions + "/" + version + "/shares", token, null);
+        call(HttpMethod.GET, projects + "/" + first, token, null, 403);
+        call(
+                HttpMethod.PUT,
+                projects + "/" + first,
+                token,
+                Map.of("name", "Forged", "projectType", "fixture"),
+                403);
+        call(HttpMethod.POST, projects, token, Map.of("name", "Wrong type"), 403);
+        result(
+                HttpMethod.POST,
+                projects,
+                token,
+                Map.of("name", "Allowed", "projectType", "fixture"));
+        grant(owner.role(), "prototype-hub-fixture-project", List.of("query"));
+        grant(owner.role(), "prototype-hub-fixture-version", List.of("query"));
+        assertEquals(2, result(HttpMethod.GET, projects, owner.token(), null).size());
+        call(HttpMethod.PUT, projects + "/" + second, owner.token(), Map.of("name", "Denied"), 403);
+        call(HttpMethod.DELETE, versions + "/" + version, owner.token(), null, 403);
+        call(HttpMethod.GET, versions + "/" + version + "/shares", owner.token(), null, 403);
+
+        grant(owner.role(), "prototype-hub-fixture-version", List.of("query", "delete"));
+        result(HttpMethod.DELETE, versions + "/" + version, owner.token(), null);
+        var trash = result(HttpMethod.POST, versions + "/_deleted/_query", token, Map.of());
+        assertEquals(1, trash.path("total").asInt());
+        assertEquals("fixture", trash.path("data").get(0).path("projectType").asText());
+        call(HttpMethod.POST, versions + "/" + version + "/_restore", owner.token(), null, 403);
     }
 
     @Test

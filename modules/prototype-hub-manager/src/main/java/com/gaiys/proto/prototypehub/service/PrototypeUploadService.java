@@ -307,15 +307,25 @@ public class PrototypeUploadService {
         return access.current()
                 .flatMap(
                         actor -> {
-                            if (!(actor.authentication()
-                                            .hasPermission("prototype-hub-version", "query")
-                                    && actor.authentication()
-                                            .hasPermission("prototype-hub-version", "save")))
+                            if (actor.contentTypes().stream()
+                                    .noneMatch(type -> actor.has(type, "version", "query", "save")))
                                 return Mono.error(PrototypeProjectAccessService.roleDenied());
                             var lookup =
                                     receipts.request(actor.userId(), "replace-version", id, key);
                             return access.requireVersion(
-                                            id, PrototypeProjectAccessService.Action.EDIT)
+                                            actor,
+                                            id,
+                                            PrototypeProjectAccessService.Action.EDIT,
+                                            true)
+                                    .filter(
+                                            version ->
+                                                    actor.has(
+                                                            version.getProjectType(),
+                                                            "version",
+                                                            "query",
+                                                            "save"))
+                                    .switchIfEmpty(
+                                            Mono.error(PrototypeProjectAccessService::roleDenied))
                                     .flatMap(
                                             version ->
                                                     receipts.findById(lookup.id())

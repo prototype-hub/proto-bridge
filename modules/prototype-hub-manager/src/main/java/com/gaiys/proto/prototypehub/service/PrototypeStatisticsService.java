@@ -107,8 +107,7 @@ public class PrototypeStatisticsService {
     private Mono<PrototypeStatisticsResponse> summary(Actor actor, int days) {
         long now = System.currentTimeMillis();
         LocalDate to = day(now), from = to.minusDays(days - 1L);
-        boolean versionQuery =
-                actor.authentication().hasPermission("prototype-hub-version", "query");
+        boolean versionQuery = !actor.readable("version").isEmpty();
         return Mono.zip(
                         installations.current(),
                         queries.projects(actor),
@@ -129,7 +128,7 @@ public class PrototypeStatisticsService {
                                         null))
                 .flatMap(
                         base ->
-                                actor.authentication().hasPermission("prototype-hub-share", "query")
+                                !actor.readable("share").isEmpty()
                                         ? withVisits(base, actor, now)
                                         : Mono.just(base));
     }

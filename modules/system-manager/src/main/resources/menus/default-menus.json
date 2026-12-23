@@ -64,6 +64,40 @@
         ],
         "buttons": [
           {
+            "id": "queryShares",
+            "name": "查看分享",
+            "permissions": [
+              {
+                "permission": "prototype-hub-share",
+                "actions": [
+                  "query"
+                ]
+              }
+            ],
+            "i18nMessages": {
+              "zh_CN": "查看分享",
+              "en_US": "View shares",
+              "en": "View shares"
+            }
+          },
+          {
+            "id": "queryVersions",
+            "name": "查看版本",
+            "permissions": [
+              {
+                "permission": "prototype-hub-version",
+                "actions": [
+                  "query"
+                ]
+              }
+            ],
+            "i18nMessages": {
+              "zh_CN": "查看版本",
+              "en_US": "View versions",
+              "en": "View versions"
+            }
+          },
+          {
             "id": "add",
             "name": "新增",
             "permissions": [
@@ -181,7 +215,7 @@
         "buttons": [
           {
             "id": "queryProjects",
-            "name": "查询项目回收站",
+            "name": "查询原型项目回收站",
             "permissions": [
               {
                 "permission": "prototype-hub-project",
@@ -191,14 +225,14 @@
               }
             ],
             "i18nMessages": {
-              "zh_CN": "查询项目回收站",
-              "en_US": "Query Project Recycle Bin",
-              "en": "Query Project Recycle Bin"
+              "zh_CN": "查询原型项目回收站",
+              "en_US": "View deleted prototype projects",
+              "en": "View deleted prototype projects"
             }
           },
           {
             "id": "queryVersions",
-            "name": "查询版本回收站",
+            "name": "查询原型版本回收站",
             "permissions": [
               {
                 "permission": "prototype-hub-version",
@@ -208,14 +242,14 @@
               }
             ],
             "i18nMessages": {
-              "zh_CN": "查询版本回收站",
-              "en_US": "Query Version Recycle Bin",
-              "en": "Query Version Recycle Bin"
+              "zh_CN": "查询原型版本回收站",
+              "en_US": "View deleted prototype versions",
+              "en": "View deleted prototype versions"
             }
           },
           {
             "id": "restore",
-            "name": "恢复项目",
+            "name": "恢复原型项目",
             "permissions": [
               {
                 "permission": "prototype-hub-project",
@@ -226,14 +260,14 @@
               }
             ],
             "i18nMessages": {
-              "zh_CN": "恢复项目",
-              "en_US": "Restore Project",
-              "en": "Restore Project"
+              "zh_CN": "恢复原型项目",
+              "en_US": "Restore prototype projects",
+              "en": "Restore prototype projects"
             }
           },
           {
             "id": "restoreVersion",
-            "name": "恢复版本",
+            "name": "恢复原型版本",
             "permissions": [
               {
                 "permission": "prototype-hub-version",
@@ -244,9 +278,9 @@
               }
             ],
             "i18nMessages": {
-              "zh_CN": "恢复版本",
-              "en_US": "Restore Version",
-              "en": "Restore Version"
+              "zh_CN": "恢复原型版本",
+              "en_US": "Restore prototype versions",
+              "en": "Restore prototype versions"
             }
           }
         ]
@@ -276,14 +310,7 @@
         "enabled": true,
         "accessSupport": "unsupported",
         "componentCode": "prototype-hub/Statistics",
-        "permissions": [
-          {
-            "permission": "prototype-hub-project",
-            "actions": [
-              "query"
-            ]
-          }
-        ],
+        "permissions": [],
         "buttons": []
       },
       {
@@ -311,14 +338,7 @@
         "enabled": true,
         "accessSupport": "unsupported",
         "componentCode": "prototype-hub/Search",
-        "permissions": [
-          {
-            "permission": "prototype-hub-version",
-            "actions": [
-              "query"
-            ]
-          }
-        ],
+        "permissions": [],
         "buttons": []
       },
       {

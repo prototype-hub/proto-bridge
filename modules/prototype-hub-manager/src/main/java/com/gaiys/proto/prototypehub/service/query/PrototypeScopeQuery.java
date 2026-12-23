@@ -8,12 +8,14 @@ import com.gaiys.proto.prototypehub.entity.PrototypeProjectMemberEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeProjectTagEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.enums.ProjectRole;
+import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Actor;
 import com.gaiys.proto.prototypehub.service.PrototypeRetentionService;
 import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
 import com.gaiys.proto.prototypehub.web.request.ProjectListQueryRequest;
 import com.gaiys.proto.prototypehub.web.request.ProjectOrganizationRequests;
 import com.gaiys.proto.prototypehub.web.request.PrototypeListQueryRequest;
 import com.gaiys.proto.prototypehub.web.response.ProjectResponse;
+import java.util.List;
 import java.util.function.Consumer;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -43,8 +45,8 @@ public class PrototypeScopeQuery {
     private final ReactiveRepository<PrototypeProjectTagEntity, String> tagRepository;
 
     public Flux<ProjectResponse> projects(
-            String userId, boolean administrator, String projectType) {
-        return projectQuery(userId, administrator, null, false, projectType)
+            String userId, boolean administrator, List<String> types) {
+        return projectQuery(userId, administrator, null, false, types)
                 .orderByDesc(PrototypeProjectEntity::getCreateTime)
                 .orderByAsc(PrototypeProjectEntity::getId)
                 .fetch()
@@ -56,16 +58,16 @@ public class PrototypeScopeQuery {
             String userId,
             boolean administrator,
             PrototypeListQueryRequest request,
-            String projectType) {
-        return projects(userId, administrator, request, false, projectType);
+            List<String> types) {
+        return projects(userId, administrator, request, false, types);
     }
 
     public Mono<PagerResult<ProjectResponse>> deletedProjects(
             String userId,
             boolean administrator,
             PrototypeListQueryRequest request,
-            String projectType) {
-        return projects(userId, administrator, request, true, projectType);
+            List<String> types) {
+        return projects(userId, administrator, request, true, types);
     }
 
     private Mono<PagerResult<ProjectResponse>> projects(
@@ -73,7 +75,7 @@ public class PrototypeScopeQuery {
             boolean administrator,
             PrototypeListQueryRequest request,
             boolean deleted,
-            String projectType) {
+            List<String> types) {
         var page = pageParameter(request);
         PrototypeQueryTerms.apply(
                 page,
@@ -100,7 +102,7 @@ public class PrototypeScopeQuery {
                                                                 .favorite(userId, true),
                                                         PrototypeProjectRelationTermFragmentBuilder
                                                                 .favorite(userId, false)))));
-        var query = projectQuery(userId, administrator, page, deleted, projectType);
+        var query = projectQuery(userId, administrator, page, deleted, types);
         if (!deleted && request instanceof ProjectListQueryRequest input) {
             if (input.getArchived() != null)
                 query.where(
@@ -170,7 +172,7 @@ public class PrototypeScopeQuery {
             boolean administrator,
             QueryParamEntity page,
             boolean deleted,
-            String projectType) {
+            List<String> types) {
         var query =
                 queries.select(ProjectScope.class)
                         .all(PrototypeProjectEntity.class, ProjectScope::setProject)
@@ -193,21 +195,7 @@ public class PrototypeScopeQuery {
                                                 UserEntity::getId,
                                                 PrototypeProjectEntity::getOwnerId));
         if (page != null) query.where(page);
-        // Historical NULLs represent prototype projects. Group the OR inside the authorized scope.
-        if (projectType != null) {
-            String type = PrototypeContentCatalog.canonical(projectType);
-            query.where(
-                    condition -> {
-                        if ("prototype".equals(type))
-                            condition
-                                    .nest()
-                                    .is(PrototypeProjectEntity::getProjectType, type)
-                                    .or()
-                                    .isNull(PrototypeProjectEntity::getProjectType)
-                                    .end();
-                        else condition.is(PrototypeProjectEntity::getProjectType, type);
-                    });
-        }
+        applyTypes(query, types);
         if (deleted) {
             long cutoff = System.currentTimeMillis() - PrototypeRetentionService.RETENTION_MILLIS;
             query.where(condition -> condition.gt(PrototypeProjectEntity::getDeletedTime, cutoff));
@@ -217,11 +205,27 @@ public class PrototypeScopeQuery {
         return query;
     }
 
+    /** 任何角色都先按类型收窄。历史 NULL 只归原型，OR 必须嵌套在成员条件之内。 */
+    public static <T> void applyTypes(QueryHelper.JoinSpec<T> query, List<String> types) {
+        if (types.isEmpty())
+            throw com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.roleDenied();
+        query.where(
+                condition -> {
+                    var nested = condition.nest().in(PrototypeProjectEntity::getProjectType, types);
+                    if (types.contains("prototype"))
+                        nested.or().isNull(PrototypeProjectEntity::getProjectType);
+                    nested.end();
+                });
+    }
+
     /**
      * Group in SQL before QueryHelper counts/pages; never cap or deduplicate a Java project list.
      */
     public Mono<PagerResult<String>> organizationOptions(
-            String userId, boolean administrator, ProjectOrganizationRequests.Options input) {
+            String userId,
+            boolean administrator,
+            List<String> types,
+            ProjectOrganizationRequests.Options input) {
         boolean group = "group".equals(input.getKind());
         String column = group ? "groupName" : "tagName";
         String project = group ? "" : "p_project.";
@@ -237,6 +241,14 @@ public class PrototypeScopeQuery {
                                         .on("m.project_id = p_project.id")
                                         .on(condition -> condition.is("m.userId", userId)));
         query.where(condition -> condition.isNull(project + "deletedTime").notNull(column));
+        if (types.isEmpty())
+            throw com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.roleDenied();
+        query.where(
+                condition -> {
+                    var nested = condition.nest().in(project + "projectType", types);
+                    if (types.contains("prototype")) nested.or().isNull(project + "projectType");
+                    nested.end();
+                });
         if (!administrator)
             query.where(
                     condition ->
@@ -291,44 +303,36 @@ public class PrototypeScopeQuery {
                 !Byte.valueOf((byte) 1).equals(row.getOwnerStatus()));
     }
 
-    public Flux<PrototypeVersionEntity> versions(String userId, boolean administrator) {
-        return versionQuery(userId, administrator, null, false)
+    public Flux<PrototypeVersionEntity> versions(Actor actor) {
+        return versionQuery(actor, null, false)
                 .orderByDesc(PrototypeVersionEntity::getCreateTime)
                 .orderByAsc(PrototypeVersionEntity::getId)
                 .fetch()
-                .map(VersionScope::getVersion);
+                .map(VersionScope::response);
     }
 
     /** 父项目范围由调用方先校验；这里仍将同一授权谓词与可选项目条件下推两条分页查询。 */
     public Mono<PagerResult<PrototypeVersionEntity>> versions(
-            String userId,
-            boolean administrator,
-            String projectId,
-            PrototypeListQueryRequest request) {
-        return versions(userId, administrator, projectId, request, false, query -> {});
+            Actor actor, String projectId, PrototypeListQueryRequest request) {
+        return versions(actor, projectId, request, false, query -> {});
     }
 
     /** 允许服务端扩展在授权范围内追加一对一关联和过滤，确保总数与分页使用相同条件。 */
     public Mono<PagerResult<PrototypeVersionEntity>> versions(
-            String userId,
-            boolean administrator,
+            Actor actor,
             String projectId,
             PrototypeListQueryRequest request,
             Consumer<QueryHelper.JoinSpec<VersionScope>> filter) {
-        return versions(userId, administrator, projectId, request, false, filter);
+        return versions(actor, projectId, request, false, filter);
     }
 
     public Mono<PagerResult<PrototypeVersionEntity>> deletedVersions(
-            String userId,
-            boolean administrator,
-            String projectId,
-            PrototypeListQueryRequest request) {
-        return versions(userId, administrator, projectId, request, true, query -> {});
+            Actor actor, String projectId, PrototypeListQueryRequest request) {
+        return versions(actor, projectId, request, true, query -> {});
     }
 
     private Mono<PagerResult<PrototypeVersionEntity>> versions(
-            String userId,
-            boolean administrator,
+            Actor actor,
             String projectId,
             PrototypeListQueryRequest request,
             boolean deleted,
@@ -338,7 +342,7 @@ public class PrototypeScopeQuery {
                 page,
                 request.getTerms(),
                 java.util.Map.of("name", PrototypeQueryTerms.text("versionName", 128)));
-        var query = versionQuery(userId, administrator, page, deleted);
+        var query = versionQuery(actor, page, deleted);
         filter.accept(query);
         String keyword = keyword(request);
         if (!keyword.isEmpty())
@@ -355,15 +359,15 @@ public class PrototypeScopeQuery {
             query.orderBy(PrototypeVersionEntity::getVersionName, order);
         else query.orderBy(PrototypeVersionEntity::getCreateTime, order);
         return query.orderByAsc(PrototypeVersionEntity::getId)
-                .fetchPaged(
-                        rows -> Mono.just(rows.stream().map(VersionScope::getVersion).toList()));
+                .fetchPaged(rows -> Mono.just(rows.stream().map(VersionScope::response).toList()));
     }
 
     private QueryHelper.JoinSpec<VersionScope> versionQuery(
-            String userId, boolean administrator, QueryParamEntity page, boolean deleted) {
+            Actor actor, QueryParamEntity page, boolean deleted) {
         var query =
                 queries.select(VersionScope.class)
                         .all(PrototypeVersionEntity.class, VersionScope::setVersion)
+                        .as(PrototypeProjectEntity::getProjectType, VersionScope::setProjectType)
                         .from(PrototypeVersionEntity.class)
                         .innerJoin(
                                 PrototypeProjectEntity.class,
@@ -379,7 +383,7 @@ public class PrototypeScopeQuery {
                                                         PrototypeProjectEntity::getId)
                                                 .and(
                                                         PrototypeProjectMemberEntity::getUserId,
-                                                        userId));
+                                                        actor.userId()));
         if (page != null) query.where(page);
         long cutoff = System.currentTimeMillis() - PrototypeRetentionService.RETENTION_MILLIS;
         query.where(
@@ -387,7 +391,8 @@ public class PrototypeScopeQuery {
                     if (deleted) condition.gt(PrototypeVersionEntity::getDeletedTime, cutoff);
                     else condition.isNull(PrototypeVersionEntity::getDeletedTime);
                 });
-        applyScope(query, userId, administrator, deleted);
+        applyTypes(query, actor.readable("version"));
+        applyScope(query, actor.userId(), actor.administrator(), deleted);
         return query;
     }
 
@@ -448,5 +453,11 @@ public class PrototypeScopeQuery {
     @Setter
     public static class VersionScope {
         private PrototypeVersionEntity version;
+        private String projectType;
+
+        PrototypeVersionEntity response() {
+            version.setProjectType(PrototypeContentCatalog.canonical(projectType));
+            return version;
+        }
     }
 }

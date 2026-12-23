@@ -21,7 +21,7 @@ public interface PrototypeContentProvider {
         return true;
     }
 
-    /** Optional entry using the existing project menu permissions. */
+    /** Optional menu contributing separate project, version and share permissions for this type. */
     default Menu menu() {
         return null;
     }

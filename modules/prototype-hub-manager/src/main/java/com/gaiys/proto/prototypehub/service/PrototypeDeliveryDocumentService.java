@@ -6,6 +6,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeViewportCheckEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
 import com.gaiys.proto.prototypehub.storage.work.FileWork;
 import com.gaiys.proto.prototypehub.web.info.PrototypePageInfo;
 import com.gaiys.proto.prototypehub.web.request.DeliveryDocumentRequests;
@@ -120,10 +121,8 @@ public class PrototypeDeliveryDocumentService {
         return access.actor(user)
                 .flatMap(
                         actor ->
-                                actor.authentication()
-                                                .hasPermission("prototype-hub-version", "query")
-                                        ? access.requireVersion(actor, version, Action.READ, false)
-                                        : Mono.error(PrototypeProjectAccessService.roleDenied()));
+                                PrototypeContentPermissions.requireVersion(
+                                        access, actor, version, Action.READ, false));
     }
 
     private Mono<Loaded> load(

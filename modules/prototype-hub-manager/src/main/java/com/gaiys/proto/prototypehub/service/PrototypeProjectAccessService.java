@@ -7,11 +7,14 @@ import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.enums.ProjectRole;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.content.PrototypeContentCatalog;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import com.gaiys.proto.prototypehub.service.query.PrototypeScopeQuery;
 import com.gaiys.proto.prototypehub.web.request.PrototypeListQueryRequest;
 import com.gaiys.proto.prototypehub.web.response.ProjectCapabilities;
 import com.gaiys.proto.prototypehub.web.response.ProjectResponse;
 import java.util.Arrays;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hswebframework.ezorm.rdb.mapping.ReactiveRepository;
@@ -23,6 +26,7 @@ import org.hswebframework.web.system.authorization.api.entity.DimensionEntity;
 import org.hswebframework.web.system.authorization.api.entity.DimensionUserEntity;
 import org.hswebframework.web.system.authorization.api.entity.UserEntity;
 import org.hswebframework.web.system.authorization.api.service.reactive.ReactiveUserService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -49,6 +53,17 @@ public class PrototypeProjectAccessService {
     private final PrototypeScopeQuery scope;
     private final PrototypeProjectOrganizationData organization;
 
+    private List<String> contentTypes = List.of("prototype");
+
+    @Autowired(required = false)
+    void contentProviders(List<PrototypeContentProvider> providers) {
+        contentTypes =
+                java.util.stream.Stream.concat(
+                                java.util.stream.Stream.of("prototype"),
+                                providers.stream().map(PrototypeContentProvider::projectType))
+                        .toList();
+    }
+
     public enum Action {
         READ,
         EDIT,
@@ -69,7 +84,13 @@ public class PrototypeProjectAccessService {
                 .flatMap(
                         user ->
                                 administrator(auth)
-                                        .map(admin -> new Actor(user.getId(), auth, admin)));
+                                        .map(
+                                                admin ->
+                                                        new Actor(
+                                                                user.getId(),
+                                                                auth,
+                                                                admin,
+                                                                contentTypes)));
     }
 
     private Mono<Boolean> administrator(Authentication auth) {
@@ -258,7 +279,7 @@ public class PrototypeProjectAccessService {
                                                 actor.userId(),
                                                 actor.administrator(),
                                                 request,
-                                                projectType),
+                                                actor.projects(projectType)),
                                         rows -> organization.enrich(rows, actor.userId())));
     }
 
@@ -276,10 +297,7 @@ public class PrototypeProjectAccessService {
                                     Mono.defer(
                                             () ->
                                                     scope.deletedVersions(
-                                                            actor.userId(),
-                                                            actor.administrator(),
-                                                            projectId,
-                                                            request)));
+                                                            actor, projectId, request)));
                         });
     }
 
@@ -321,7 +339,14 @@ public class PrototypeProjectAccessService {
                 .flatMap(
                         version ->
                                 requireProject(actor, version.getProjectId(), action, audit)
-                                        .thenReturn(version));
+                                        .map(
+                                                grant -> {
+                                                    version.setProjectType(
+                                                            PrototypeContentCatalog.canonical(
+                                                                    grant.project()
+                                                                            .getProjectType()));
+                                                    return version;
+                                                }));
     }
 
     public Mono<PrototypeShareEntity> requireShare(String id, Action action) {
@@ -372,7 +397,9 @@ public class PrototypeProjectAccessService {
                                         "Prototype administrator project scope query: actor={}",
                                         actor.userId());
                             return scope.projects(
-                                            actor.userId(), actor.administrator(), projectType)
+                                            actor.userId(),
+                                            actor.administrator(),
+                                            actor.projects(projectType))
                                     .buffer(100)
                                     .concatMap(rows -> organization.enrich(rows, actor.userId()))
                                     .concatMapIterable(rows -> rows);
@@ -395,7 +422,7 @@ public class PrototypeProjectAccessService {
                                                     actor.userId(),
                                                     actor.administrator(),
                                                     request,
-                                                    projectType),
+                                                    actor.projects(projectType)),
                                             rows -> organization.enrich(rows, actor.userId()));
                         });
     }
@@ -416,19 +443,27 @@ public class PrototypeProjectAccessService {
                                         "Prototype administrator version scope query: actor={}",
                                         actor.userId());
                             return parent.then(
-                                    Mono.defer(
-                                            () ->
-                                                    scope.versions(
-                                                            actor.userId(),
-                                                            actor.administrator(),
-                                                            projectId,
-                                                            request)));
+                                    Mono.defer(() -> scope.versions(actor, projectId, request)));
                         });
     }
 
     public Flux<PrototypeVersionEntity> readableVersions(String projectId) {
         if (projectId != null && !projectId.isBlank()) {
-            return requireProject(projectId, Action.READ)
+            return current()
+                    .flatMap(
+                            actor ->
+                                    requireProject(actor, projectId, Action.READ, true)
+                                            .filter(
+                                                    grant ->
+                                                            actor.has(
+                                                                    grant.project()
+                                                                            .getProjectType(),
+                                                                    "version",
+                                                                    "query"))
+                                            .switchIfEmpty(
+                                                    Mono.error(
+                                                            PrototypeProjectAccessService
+                                                                    ::roleDenied)))
                     .thenMany(
                             versions.createQuery()
                                     .where(PrototypeVersionEntity::getProjectId, projectId)
@@ -442,7 +477,7 @@ public class PrototypeProjectAccessService {
                                 log.info(
                                         "Prototype administrator version scope query: actor={}",
                                         actor.userId());
-                            return scope.versions(actor.userId(), actor.administrator());
+                            return scope.versions(actor);
                         });
     }
 
@@ -542,7 +577,34 @@ public class PrototypeProjectAccessService {
                 "error.prototype-hub.project_role_denied", "PROTOTYPE_HUB_PROJECT_ROLE_DENIED");
     }
 
-    public record Actor(String userId, Authentication authentication, boolean administrator) {}
+    public record Actor(
+            String userId,
+            Authentication authentication,
+            boolean administrator,
+            List<String> contentTypes) {
+        public Actor(String userId, Authentication authentication, boolean administrator) {
+            this(userId, authentication, administrator, List.of("prototype"));
+        }
+
+        public boolean has(String type, String resource, String... actions) {
+            // 卸载扩展后，旧角色动作不能继续签发预览或运行异步任务。
+            return contentTypes.contains(PrototypeContentCatalog.canonical(type))
+                    && PrototypeContentPermissions.has(authentication, type, resource, actions);
+        }
+
+        public List<String> readable(String resource) {
+            return PrototypeContentPermissions.allowed(
+                    authentication, contentTypes, resource, "query");
+        }
+
+        public List<String> projects(String requested) {
+            var allowed = readable("project");
+            if (requested == null) return allowed;
+            String type = PrototypeContentCatalog.canonical(requested);
+            if (!allowed.contains(type)) throw roleDenied();
+            return List.of(type);
+        }
+    }
 
     public record Grant(PrototypeProjectEntity project, String role) {}
 }

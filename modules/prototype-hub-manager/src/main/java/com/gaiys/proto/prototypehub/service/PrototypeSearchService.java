@@ -49,8 +49,7 @@ public class PrototypeSearchService {
                 .flatMap(current -> access.actor(current.userId()))
                 .flatMap(
                         actor -> {
-                            if (!actor.authentication()
-                                    .hasPermission("prototype-hub-version", "query"))
+                            if (actor.readable("version").isEmpty())
                                 return Mono.error(PrototypeProjectAccessService.roleDenied());
                             var query =
                                     switch (input.getType()) {
@@ -343,6 +342,7 @@ public class PrototypeSearchService {
                                                 PrototypeProjectMemberEntity::getUserId,
                                                 actor.userId()));
         query.where(condition -> condition.isNull(PrototypeVersionEntity::getDeletedTime));
+        PrototypeScopeQuery.applyTypes(query, actor.readable("version"));
         PrototypeScopeQuery.applyScope(
                 query, actor.userId(), actor.administrator(), input.getType() == Type.FEEDBACK);
         if (input.getProjectId() != null)

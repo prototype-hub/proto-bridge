@@ -43,6 +43,7 @@ import com.gaiys.proto.prototypehub.storage.work.FileWork;
 import com.gaiys.proto.prototypehub.web.request.ProjectRequest;
 import com.gaiys.proto.prototypehub.web.response.PrototypeLicenseStatus.EnforcedCapacity;
 import com.gaiys.proto.prototypehub.web.response.PrototypeLicenseStatus.VerifiedEntitlements;
+import com.gaiys.proto.system.service.MenuGrantService;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -53,6 +54,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -370,7 +372,14 @@ class PrototypeHubCapacityIntegrationTest {
         assertEquals("prototype-hub/Fixture", menu.getCode());
         assertEquals("/prototype-hub/fixture", menu.getUrl());
         assertEquals(
-                menus.findById("protohub").block(TIMEOUT).getPermissions(), menu.getPermissions());
+                Map.of(
+                        "prototype-hub-fixture-project",
+                        Set.of("query"),
+                        "prototype-hub-fixture-version",
+                        Set.of("query"),
+                        "prototype-hub-fixture-share",
+                        Set.of("query")),
+                MenuGrantService.permissions(menu, List.of()));
         var legacy = project();
         database.sql("update p_project set project_type = null where id = :id")
                 .bind("id", legacy)
@@ -1634,7 +1643,7 @@ class PrototypeHubCapacityIntegrationTest {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class CapacityConfiguration {
+    static class FixtureConfiguration {
         @Bean
         PrototypeContentProvider fixtureProvider() {
             return new PrototypeContentProvider() {
@@ -1672,7 +1681,11 @@ class PrototypeHubCapacityIntegrationTest {
                 }
             };
         }
+    }
 
+    @TestConfiguration(proxyBeanMethods = false)
+    @Import(FixtureConfiguration.class)
+    static class CapacityConfiguration {
         @Bean
         @Primary
         TestCapacityPolicy testCapacityPolicy() {

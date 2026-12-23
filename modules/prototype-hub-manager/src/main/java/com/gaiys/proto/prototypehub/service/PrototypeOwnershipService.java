@@ -4,6 +4,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeProjectEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeProjectMemberEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
 import com.gaiys.proto.prototypehub.web.response.OwnershipMigrationResponse;
 import com.gaiys.proto.prototypehub.web.response.ProjectResponse;
 import java.util.List;
@@ -40,20 +41,33 @@ public class PrototypeOwnershipService {
     private final TransactionalOperator transactions;
 
     public Mono<OwnershipMigrationResponse> migrate(boolean apply) {
-        return access.requireAdministrator().then(apply ? applyMigration() : dryRun());
+        return access.requireAdministrator()
+                .then(access.current())
+                .flatMap(
+                        actor -> {
+                            var types =
+                                    PrototypeContentPermissions.allowed(
+                                            actor.authentication(),
+                                            actor.contentTypes(),
+                                            "project",
+                                            "save");
+                            if (types.isEmpty())
+                                return Mono.error(PrototypeProjectAccessService.roleDenied());
+                            return apply ? applyMigration(types) : dryRun(types);
+                        });
     }
 
-    private Mono<OwnershipMigrationResponse> dryRun() {
+    private Mono<OwnershipMigrationResponse> dryRun(List<String> types) {
         // 只读有界批次，不更新 owner/epoch 或签发会话；分类规则与显式 apply 保持一致。
         return Mono.just(new MigrationCursor("", new OwnershipMigrationResponse(0, 0, 0, 0)))
-                .expand(this::inspectBatch, 1)
+                .expand(cursor -> inspectBatch(cursor, types), 1)
                 .last()
                 .map(MigrationCursor::total);
     }
 
-    private Mono<MigrationCursor> inspectBatch(MigrationCursor cursor) {
+    private Mono<MigrationCursor> inspectBatch(MigrationCursor cursor, List<String> types) {
         OwnershipMigrationResponse total = cursor.total();
-        return projectBatch(cursor.after())
+        return projectBatch(cursor.after(), types)
                 .flatMap(
                         page -> {
                             if (page.isEmpty()) return Mono.empty();
@@ -94,8 +108,18 @@ public class PrototypeOwnershipService {
                         });
     }
 
-    private Mono<List<PrototypeProjectEntity>> projectBatch(String after) {
-        return projects.createQuery()
+    /** 管理员的数据范围例外不扩展到未获项目保存动作的业务。 */
+    private org.hswebframework.ezorm.rdb.mapping.ReactiveQuery<PrototypeProjectEntity> scoped(
+            List<String> types) {
+        var query = projects.createQuery();
+        var nested = query.where().nest().in(PrototypeProjectEntity::getProjectType, types);
+        if (types.contains("prototype")) nested.or().isNull(PrototypeProjectEntity::getProjectType);
+        nested.end();
+        return query;
+    }
+
+    private Mono<List<PrototypeProjectEntity>> projectBatch(String after, List<String> types) {
+        return scoped(types)
                 .select(
                         PrototypeProjectEntity::getId,
                         PrototypeProjectEntity::getOwnerId,
@@ -109,9 +133,9 @@ public class PrototypeOwnershipService {
                 .collectList();
     }
 
-    private Mono<OwnershipMigrationResponse> applyMigration() {
+    private Mono<OwnershipMigrationResponse> applyMigration(List<String> types) {
         return Mono.just(new MigrationCursor("", new OwnershipMigrationResponse(0, 0, 0, 0)))
-                .expand(this::applyBatch, 1)
+                .expand(cursor -> applyBatch(cursor, types), 1)
                 .last()
                 .map(MigrationCursor::total)
                 .doOnNext(
@@ -125,10 +149,10 @@ public class PrototypeOwnershipService {
                                         result.unchanged()));
     }
 
-    private Mono<MigrationCursor> applyBatch(MigrationCursor cursor) {
+    private Mono<MigrationCursor> applyBatch(MigrationCursor cursor, List<String> types) {
         // 每页完成全部短事务后才发下一个游标；单分支 expand 不预取写入或保留已处理页。
         OwnershipMigrationResponse total = cursor.total();
-        return batch(cursor.after())
+        return batch(cursor.after(), types)
                 .flatMap(
                         ids -> {
                             if (ids.isEmpty()) return Mono.empty();
@@ -149,8 +173,8 @@ public class PrototypeOwnershipService {
     /** 迭代状态只保留游标与四个标量，不跨页捕获实体列表。 */
     private record MigrationCursor(String after, OwnershipMigrationResponse total) {}
 
-    private Mono<List<String>> batch(String after) {
-        return projects.createQuery()
+    private Mono<List<String>> batch(String after, List<String> types) {
+        return scoped(types)
                 .select(PrototypeProjectEntity::getId)
                 .where()
                 .gt(PrototypeProjectEntity::getId, after)
