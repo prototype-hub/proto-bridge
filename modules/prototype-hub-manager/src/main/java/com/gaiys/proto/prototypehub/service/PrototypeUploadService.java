@@ -98,30 +98,71 @@ public class PrototypeUploadService {
             String actor,
             String key,
             RevisionMaterialRequests.Source sourceInput) {
+        return upload(
+                project,
+                name,
+                description,
+                file,
+                actor,
+                key,
+                sourceInput,
+                null,
+                ignored -> Mono.empty());
+    }
+
+    /** 扩展创建上下文参与幂等校验，回调仅在首次创建的持锁事务内执行。 */
+    public Mono<PrototypeVersionEntity> uploadWithHooks(
+            String project,
+            String name,
+            String description,
+            FilePart file,
+            String actor,
+            String key,
+            String context,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
+        return upload(
+                project,
+                name,
+                description,
+                file,
+                actor,
+                key,
+                new RevisionMaterialRequests.Source(),
+                context,
+                afterPersist);
+    }
+
+    private Mono<PrototypeVersionEntity> upload(
+            String project,
+            String name,
+            String description,
+            FilePart file,
+            String actor,
+            String key,
+            RevisionMaterialRequests.Source sourceInput,
+            String context,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
         return Mono.defer(
                 () -> {
                     validate(name, description, file);
                     var source = RevisionMaterialSource.of(sourceInput);
-                    var request =
-                            source.recorded()
-                                    ? receipts.request(
-                                            actor,
-                                            "create-version",
-                                            project,
-                                            key,
-                                            name.trim(),
-                                            description,
-                                            source.tool(),
-                                            source.name(),
-                                            source.url(),
-                                            source.notes())
-                                    : receipts.request(
-                                            actor,
-                                            "create-version",
-                                            project,
-                                            key,
-                                            name.trim(),
-                                            description);
+                    String[] fields;
+                    if (source.recorded()) {
+                        fields =
+                                new String[] {
+                                    name.trim(),
+                                    description,
+                                    source.tool(),
+                                    source.name(),
+                                    source.url(),
+                                    source.notes()
+                                };
+                    } else if (context != null) {
+                        fields = new String[] {name.trim(), description, context};
+                    } else {
+                        fields = new String[] {name.trim(), description};
+                    }
+                    var request = receipts.request(actor, "create-version", project, key, fields);
                     String id = PrototypeShareService.random();
                     UploadAttempt attempt = new UploadAttempt();
                     // 带键请求的回执可能指向已删除资源，须在读取完整指纹后统一返回幂等冲突。
@@ -156,7 +197,8 @@ public class PrototypeUploadService {
                                                                             request,
                                                                             source,
                                                                             paths,
-                                                                            acquired)),
+                                                                            acquired,
+                                                                            afterPersist)),
                                     // 重放返回旧资源时本次目录不归任何版本所有，成功路径同样回收。
                                     paths -> cleanup(project, id, attempt),
                                     (paths, error) -> cleanup(project, id, attempt),
@@ -634,7 +676,8 @@ public class PrototypeUploadService {
             PrototypeCreationReceiptService.Request request,
             RevisionMaterialSource source,
             UploadPaths paths,
-            UploadAttempt attempt) {
+            UploadAttempt attempt,
+            Function<PrototypeVersionEntity, Mono<Void>> afterPersist) {
         return receiveAndExtract(project, file, paths, attempt)
                 .flatMap(
                         entry ->
@@ -642,7 +685,7 @@ public class PrototypeUploadService {
                                         .zipWith(payloadDigest(request, paths))
                                         .flatMap(
                                                 received ->
-                                                        createAndPersistVersion(
+                                                        createAndPersistVersionWithHooks(
                                                                 project,
                                                                 id,
                                                                 name,
@@ -655,7 +698,9 @@ public class PrototypeUploadService {
                                                                         : request.withPayload(
                                                                                 received.getT2()),
                                                                 received.getT1(),
-                                                                source)));
+                                                                source,
+                                                                Mono::empty,
+                                                                afterPersist)));
     }
 
     private Mono<String> payloadDigest(
@@ -671,32 +716,6 @@ public class PrototypeUploadService {
                     }
                     return HexFormat.of().formatHex(digest.digest());
                 });
-    }
-
-    private Mono<PrototypeVersionEntity> createAndPersistVersion(
-            String project,
-            String id,
-            String name,
-            String description,
-            String entry,
-            String actor,
-            UploadAttempt attempt,
-            PrototypeCreationReceiptService.Request request,
-            PrototypeManifestBuilder.Built manifest,
-            RevisionMaterialSource source) {
-        return createAndPersistVersionWithHooks(
-                project,
-                id,
-                name,
-                description,
-                entry,
-                actor,
-                attempt,
-                request,
-                manifest,
-                source,
-                Mono::empty,
-                ignored -> Mono.empty());
     }
 
     private Mono<PrototypeVersionEntity> createAndPersistVersionWithHooks(
