@@ -22,6 +22,7 @@ import com.gaiys.proto.prototypehub.web.response.RevisionResponse;
 import com.gaiys.proto.prototypehub.web.response.UploadOperationResponse;
 import com.gaiys.proto.prototypehub.web.response.VersionResponse;
 import com.gaiys.proto.prototypehub.web.response.VersionUsageResponse;
+import com.gaiys.proto.prototypehub.web.security.ContentCollection;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -73,6 +74,7 @@ public class PrototypeVersionController {
     @GetMapping("/versions")
     @QueryAction
     @Operation(summary = "查询原型版本列表")
+    @ContentCollection
     public Flux<VersionResponse> list(@RequestParam(required = false) String projectId) {
         return access.readableVersions(projectId)
                 .sort((a, b) -> Long.compare(b.getCreateTime(), a.getCreateTime()))
@@ -83,6 +85,7 @@ public class PrototypeVersionController {
     @PostMapping("/versions/_query")
     @QueryAction
     @Operation(summary = "按授权范围分页查询原型版本", description = "可选项目范围，支持名称字面包含和稳定排序；不返回永久预览凭证")
+    @ContentCollection
     public Mono<PagerResult<VersionResponse>> query(
             @RequestParam(required = false) String projectId,
             @Valid @RequestBody PrototypeListQueryRequest input) {
@@ -92,6 +95,7 @@ public class PrototypeVersionController {
     @PostMapping("/versions/_deleted/_query")
     @QueryAction
     @Operation(summary = "分页查询活动项目下可恢复的已删除版本", description = "仅当前项目编辑者、所有者或有效管理员可见")
+    @ContentCollection
     public Mono<PagerResult<VersionResponse>> deleted(
             @RequestParam(required = false) String projectId,
             @Valid @RequestBody PrototypeListQueryRequest input) {

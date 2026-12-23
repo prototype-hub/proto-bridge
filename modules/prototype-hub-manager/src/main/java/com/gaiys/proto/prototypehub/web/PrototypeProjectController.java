@@ -15,6 +15,7 @@ import com.gaiys.proto.prototypehub.web.request.ProjectRequest;
 import com.gaiys.proto.prototypehub.web.request.PrototypeListQueryRequest;
 import com.gaiys.proto.prototypehub.web.response.ProjectResponse;
 import com.gaiys.proto.prototypehub.web.response.ProjectUsageResponse;
+import com.gaiys.proto.prototypehub.web.security.ContentCollection;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -93,13 +94,20 @@ public class PrototypeProjectController {
 
     @GetMapping("/_types")
     @QueryAction
+    @ContentCollection
     public Mono<List<PrototypeContentCatalog.Type>> types() {
-        return Mono.fromSupplier(projects::projectTypes);
+        return access.current()
+                .map(
+                        actor ->
+                                projects.projectTypes().stream()
+                                        .filter(type -> actor.has(type.value(), "project", "query"))
+                                        .toList());
     }
 
     @GetMapping
     @QueryAction
     @Operation(summary = "查询原型项目列表")
+    @ContentCollection
     public Flux<ProjectResponse> list(@RequestParam(required = false) String projectType) {
         return access.readableProjects(projectType);
     }
@@ -108,6 +116,7 @@ public class PrototypeProjectController {
     @PostMapping("/_query")
     @QueryAction
     @Operation(summary = "按授权范围分页查询原型项目", description = "支持名称字面包含和稳定排序；越界页返回真实总数及空列表")
+    @ContentCollection
     public Mono<PagerResult<ProjectResponse>> query(
             @Valid @RequestBody ProjectListQueryRequest input,
             @RequestParam(required = false) String projectType) {
@@ -118,13 +127,17 @@ public class PrototypeProjectController {
     @PostMapping("/_organization/options")
     @QueryAction
     @Operation(summary = "Page accessible group or tag names")
+    @ContentCollection
     public Mono<PagerResult<String>> organizationOptions(
             @Valid @RequestBody ProjectOrganizationRequests.Options input) {
         return access.current()
                 .flatMap(
                         actor ->
                                 scope.organizationOptions(
-                                        actor.userId(), actor.administrator(), input));
+                                        actor.userId(),
+                                        actor.administrator(),
+                                        actor.readable("project"),
+                                        input));
     }
 
     /**
@@ -155,6 +168,7 @@ public class PrototypeProjectController {
     @PostMapping("/_deleted/_query")
     @QueryAction
     @Operation(summary = "分页查询可恢复的已删除项目", description = "保留30天后自动彻底清理，清理成功前仍占项目额度；仅当前所有者或有效管理员可见")
+    @ContentCollection
     public Mono<PagerResult<ProjectResponse>> deleted(
             @Valid @RequestBody PrototypeListQueryRequest input,
             @RequestParam(required = false) String projectType) {
@@ -176,6 +190,7 @@ public class PrototypeProjectController {
     @GetMapping("/_usage")
     @QueryAction
     @Operation(summary = "查询部署身份及项目容量")
+    @ContentCollection
     public Mono<ProjectUsageResponse> usage() {
         return access.current().then(projects.usage());
     }

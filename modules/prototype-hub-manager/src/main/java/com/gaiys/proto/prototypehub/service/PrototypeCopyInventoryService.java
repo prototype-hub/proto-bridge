@@ -10,6 +10,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeCopySnapshotEntity;
 import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Request;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
 import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.storage.copy.PrototypeCopyExporter;
 import com.gaiys.proto.prototypehub.storage.copy.PrototypeCopyExtractor;
@@ -994,12 +995,8 @@ public class PrototypeCopyInventoryService {
         return access.actor(user)
                 .flatMap(
                         actor ->
-                                actor.authentication()
-                                                .hasPermission(
-                                                        "prototype-hub-version",
-                                                        action == Action.READ ? "query" : "save")
-                                        ? access.requireVersion(actor, version, action, false)
-                                        : Mono.error(PrototypeProjectAccessService.roleDenied()));
+                                PrototypeContentPermissions.requireVersion(
+                                        access, actor, version, action, false));
     }
 
     private <T> Mono<T> locked(Scope scope, Action action, Function<Scope, Mono<T>> operation) {

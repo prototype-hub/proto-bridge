@@ -255,19 +255,20 @@ public class PrototypePreviewSessionService {
                 .flatMap(
                         session ->
                                 access.actor(session.getUserId())
-                                        .filter(
-                                                actor ->
-                                                        actor.authentication()
-                                                                .hasPermission(
-                                                                        "prototype-hub-version",
-                                                                        "query"))
                                         .flatMap(
                                                 actor ->
                                                         access.requireProject(
-                                                                actor,
-                                                                session.getProjectId(),
-                                                                Action.READ,
-                                                                false))
+                                                                        actor,
+                                                                        session.getProjectId(),
+                                                                        Action.READ,
+                                                                        false)
+                                                                .filter(
+                                                                        grant ->
+                                                                                actor.has(
+                                                                                        grant.project()
+                                                                                                .getProjectType(),
+                                                                                        "version",
+                                                                                        "query")))
                                         .filter(
                                                 grant ->
                                                         Objects.equals(

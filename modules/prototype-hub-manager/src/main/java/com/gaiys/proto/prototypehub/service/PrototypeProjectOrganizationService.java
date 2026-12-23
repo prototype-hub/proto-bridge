@@ -221,10 +221,14 @@ public class PrototypeProjectOrganizationService {
     }
 
     private Mono<Grant> authorize(String id, Actor actor, Action action) {
-        if (!actor.authentication()
-                .hasPermission("prototype-hub-project", action == Action.READ ? "query" : "save"))
-            return Mono.error(PrototypeProjectAccessService.roleDenied());
-        return access.requireProject(actor, id, action, true);
+        return access.requireProject(actor, id, action, true)
+                .filter(
+                        grant ->
+                                actor.has(
+                                        grant.project().getProjectType(),
+                                        "project",
+                                        action == Action.READ ? "query" : "save"))
+                .switchIfEmpty(Mono.error(PrototypeProjectAccessService::roleDenied));
     }
 
     private Mono<ProjectResponse> response(String id, Actor actor, Action action) {

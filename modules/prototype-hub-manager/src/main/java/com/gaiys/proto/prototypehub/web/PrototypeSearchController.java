@@ -3,6 +3,7 @@ package com.gaiys.proto.prototypehub.web;
 import com.gaiys.proto.prototypehub.service.PrototypeSearchService;
 import com.gaiys.proto.prototypehub.web.request.PrototypeSearchRequest;
 import com.gaiys.proto.prototypehub.web.response.PrototypeSearchResponse;
+import com.gaiys.proto.prototypehub.web.security.ContentCollection;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -30,6 +31,7 @@ public class PrototypeSearchController {
     @PostMapping("/_query")
     @QueryAction
     @Operation(summary = "数据库分页搜索已收录文案、资料元数据或有权编辑的评审消息")
+    @ContentCollection
     public Mono<PagerResult<PrototypeSearchResponse>> query(
             @Valid @RequestBody PrototypeSearchRequest input) {
         return search.query(input);

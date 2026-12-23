@@ -517,7 +517,9 @@ class PrototypeHubProjectOrganizationIntegrationTest {
         request.setPageSize(20);
         assertEquals(
                 205,
-                scope.organizationOptions(owner.id(), false, request).block(TIMEOUT).getTotal());
+                scope.organizationOptions(owner.id(), false, List.of("prototype"), request)
+                        .block(TIMEOUT)
+                        .getTotal());
         JsonNode options = options(owner.token(), "group", Map.of("pageIndex", 10, "pageSize", 20));
         assertEquals(205, options.path("total").asInt());
         assertEquals(5, options.path("data").size());
@@ -526,12 +528,17 @@ class PrototypeHubProjectOrganizationIntegrationTest {
         request.setPageIndex(0);
         assertEquals(
                 206,
-                scope.organizationOptions(owner.id(), false, request).block(TIMEOUT).getTotal());
+                scope.organizationOptions(owner.id(), false, List.of("prototype"), request)
+                        .block(TIMEOUT)
+                        .getTotal());
         assertEquals(206, options(owner.token(), "tag", Map.of()).path("total").asInt());
         request.setKind("group");
         request.setKeyword("Forbidden");
         assertEquals(
-                0, scope.organizationOptions(owner.id(), false, request).block(TIMEOUT).getTotal());
+                0,
+                scope.organizationOptions(owner.id(), false, List.of("prototype"), request)
+                        .block(TIMEOUT)
+                        .getTotal());
         assertEquals(
                 0,
                 options(owner.token(), "group", Map.of("keyword", "Forbidden"))

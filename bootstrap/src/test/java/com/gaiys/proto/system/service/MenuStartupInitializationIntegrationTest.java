@@ -9,12 +9,15 @@ import com.gaiys.proto.ProtoBridgeApplication;
 import com.gaiys.proto.prototypehub.service.content.PrototypeContentProvider;
 import com.gaiys.proto.system.configuration.initializer.MenuStartupInitializer;
 import com.gaiys.proto.system.entity.MenuEntity;
+import com.gaiys.proto.system.service.MenuStartupInitializationService.ProjectMenu;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.hswebframework.web.system.authorization.api.entity.ActionEntity;
+import org.hswebframework.web.system.authorization.defaults.service.DefaultPermissionService;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,6 +83,7 @@ class MenuStartupInitializationIntegrationTest {
     static void coldStartUsesPackagedJsonAndPreservesItOnRepeatedInitialization(
             @Autowired MenuService menus,
             @Autowired ObjectProvider<PrototypeContentProvider> providers,
+            @Autowired DefaultPermissionService permissions,
             @Autowired MenuStartupInitializationService initialization) {
         Set<String> expected =
                 Set.of(
@@ -106,7 +110,7 @@ class MenuStartupInitializationIntegrationTest {
                 menus.createQuery().fetch().collectMap(MenuEntity::getId).block(TIMEOUT);
         assertNotNull(existing);
         int total = expected.size();
-        // 已装配扩展应复用项目按钮与权限。单独校验这些入口后，仍精确比对内置菜单。
+        // 动态菜单与 hsweb 资源须同源，不能继承原型菜单的任何动作。
         var project = existing.get("protohub");
         assertNotNull(project);
         for (var provider : providers) {
@@ -118,12 +122,21 @@ class MenuStartupInitializationIntegrationTest {
             assertNotNull(extension, component);
             assertEquals("prototype-hub/" + component, extension.getCode());
             assertEquals("/prototype-hub/" + slug, extension.getUrl());
-            assertEquals(project.getButtons(), extension.getButtons());
-            assertEquals(project.getPermissions(), extension.getPermissions());
+            String prefix = "prototype-hub-" + slug + "-";
+            assertExtensionActions(extension, prefix);
+            for (String suffix : List.of("project", "version", "share")) {
+                var resource = permissions.findById(prefix + suffix).block(TIMEOUT);
+                assertNotNull(resource);
+                assertTrue(
+                        resource.getActions().stream()
+                                .map(ActionEntity::getAction)
+                                .toList()
+                                .containsAll(List.of("query", "save", "delete")));
+            }
             total++;
         }
         assertEquals(expected, existing.keySet());
-        assertEquals(43, existing.values().stream().mapToInt(row -> row.getButtons().size()).sum());
+        assertEquals(45, existing.values().stream().mapToInt(row -> row.getButtons().size()).sum());
         assertFalse(
                 Boolean.TRUE.equals(initialization.initializeIfEmpty(unreadable()).block(TIMEOUT)));
         assertEquals(total, menus.createQuery().count().block(TIMEOUT));
@@ -137,6 +150,119 @@ class MenuStartupInitializationIntegrationTest {
         assertPackagedButtonPermissions(existing);
     }
 
+    private static void assertExtensionActions(MenuEntity menu, String prefix) {
+        assertEquals(
+                List.of("add", "update", "delete"),
+                menu.getButtons().stream().map(button -> button.get("id")).toList());
+        for (String button : List.of("", "add", "update", "delete")) {
+            Set<String> actions =
+                    switch (button) {
+                        case "" -> Set.of("query");
+                        case "delete" -> Set.of("query", "delete");
+                        default -> Set.of("query", "save");
+                    };
+            assertEquals(
+                    Map.of(
+                            prefix + "project",
+                            actions,
+                            prefix + "version",
+                            actions,
+                            prefix + "share",
+                            actions),
+                    MenuGrantService.permissions(menu, List.of(button)));
+        }
+    }
+
+    @Test
+    void legacyProjectMenuUpgradePreservesPrototypeGrantsWithoutGrantingAnotherModule()
+            throws Exception {
+        initialization.initializeIfEmpty().block(TIMEOUT);
+        var prototype = menus.findById("protohub").block(TIMEOUT);
+        prototype.setButtons(
+                prototype.getButtons().stream()
+                        .filter(button -> !button.get("id").toString().startsWith("query"))
+                        .toList());
+        menus.save(Mono.just(prototype)).block(TIMEOUT);
+        var extension = mapper.convertValue(prototype, MenuEntity.class);
+        extension.setId("prototype-hub-fixture");
+        extension.setCode("prototype-hub/Fixture");
+        extension.setComponentCode(extension.getCode());
+        extension.setUrl("/prototype-hub/fixture");
+        extension.setName("定制的入口名称");
+        menus.save(Mono.just(extension)).block(TIMEOUT);
+        menus.createUpdate()
+                .set(MenuEntity::getPermissions, prototype.getPermissions())
+                .where(MenuEntity::getId, "prototype-hub-statistics")
+                .execute()
+                .block(TIMEOUT);
+
+        String admin = login("admin");
+        String role = UUID.randomUUID().toString().replace("-", "");
+        call("POST", "/role", admin, Map.of("id", role, "name", "升级前的授权"));
+        call(
+                "PUT",
+                "/menu/role/" + role + "/_grant",
+                admin,
+                Map.of(
+                        "menus",
+                        List.of(
+                                Map.of("id", "protohub"),
+                                Map.of(
+                                        "id",
+                                        extension.getId(),
+                                        "buttons",
+                                        List.of(Map.of("id", "add"))),
+                                Map.of("id", "prototype-hub-statistics"))));
+        var entries =
+                List.of(
+                        new ProjectMenu(
+                                "Fixture",
+                                "测试",
+                                "Fixture",
+                                Map.of(
+                                        "prototype-hub-fixture-project",
+                                        "项目",
+                                        "prototype-hub-fixture-version",
+                                        "版本",
+                                        "prototype-hub-fixture-share",
+                                        "分享")));
+        initialization.synchronizeContentMenus(entries).block(TIMEOUT);
+        var migrated = menus.findById(extension.getId()).block(TIMEOUT);
+        assertEquals(extension.getName(), migrated.getName());
+        assertExtensionActions(migrated, "prototype-hub-fixture-");
+        assertEquals(
+                List.of(),
+                menus.findById("prototype-hub-statistics").block(TIMEOUT).getPermissions());
+        assertEquals(
+                Map.of(
+                        "prototype-hub-project",
+                        Set.of("query"),
+                        "prototype-hub-version",
+                        Set.of("query"),
+                        "prototype-hub-share",
+                        Set.of("query")),
+                MenuGrantService.permissions(
+                        menus.findById("protohub").block(TIMEOUT),
+                        List.of("queryVersions", "queryShares")));
+        var grants =
+                database.sql(
+                                "SELECT permission,actions FROM s_autz_setting_info "
+                                        + "WHERE dimension_type='role' AND dimension_target=:role")
+                        .bind("role", role)
+                        .fetch()
+                        .all()
+                        .collectList()
+                        .block(TIMEOUT);
+        assertEquals(1, grants.size());
+        assertEquals("prototype-hub-project", grants.getFirst().get("permission"));
+        assertEquals(
+                mapper.valueToTree(List.of("query")),
+                mapper.readTree(grants.getFirst().get("actions").toString()));
+        var before = menuSnapshot();
+        initialization.synchronizeContentMenus(entries).block(TIMEOUT);
+        assertEquals(before, menuSnapshot());
+    }
+
     @Test
     void statisticsEntryUpgradePreservesDisabledCustomMenuAndExistingHomepage() throws Exception {
         initialization.initializeIfEmpty().block(TIMEOUT);
@@ -147,9 +273,7 @@ class MenuStartupInitializationIntegrationTest {
         var added = menus.findById("prototype-hub-statistics").block(TIMEOUT);
         assertEquals("统计概览", added.getName());
         assertEquals("Overview", added.getI18nMessages().get("name").get("en_US"));
-        assertEquals(
-                Map.of("prototype-hub-project", Set.of("query")),
-                MenuGrantService.permissions(added, List.of()));
+        assertEquals(Map.of(), MenuGrantService.permissions(added, List.of()));
         assertEquals(
                 projectBefore,
                 mapper.valueToTree(menus.findById("protohub").block(TIMEOUT)).toString());
@@ -211,9 +335,7 @@ class MenuStartupInitializationIntegrationTest {
         var added = menus.findById("prototype-hub-search").block(TIMEOUT);
         assertEquals("全局搜索", added.getName());
         assertEquals("Search", added.getI18nMessages().get("name").get("en_US"));
-        assertEquals(
-                Map.of("prototype-hub-version", Set.of("query")),
-                MenuGrantService.permissions(added, List.of()));
+        assertEquals(Map.of(), MenuGrantService.permissions(added, List.of()));
         menus.createUpdate()
                 .set(MenuEntity::getEnabled, false)
                 .set(MenuEntity::getName, "Custom search")
@@ -495,9 +617,11 @@ class MenuStartupInitializationIntegrationTest {
                 memberCodes);
         JsonNode project = find(memberTree, "protohub");
         assertTrue(project.path("granted").asBoolean());
-        assertEquals(3, project.path("buttons").size());
+        assertEquals(5, project.path("buttons").size());
         for (JsonNode button : project.path("buttons"))
-            assertFalse(button.path("granted").asBoolean());
+            assertEquals(
+                    Set.of("queryVersions", "queryShares").contains(button.path("id").asText()),
+                    button.path("granted").asBoolean());
         assertFalse(memberCodes.contains("account-center"));
     }
 

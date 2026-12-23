@@ -11,6 +11,7 @@ import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Requ
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
 import com.gaiys.proto.prototypehub.service.PrototypeRevisionVideoFileService.Candidate;
 import com.gaiys.proto.prototypehub.service.PrototypeRevisionVideoFileService.Stored;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
 import com.gaiys.proto.prototypehub.service.validation.RevisionVideoConfiguration;
 import com.gaiys.proto.prototypehub.web.info.RevisionVideoPoint;
 import com.gaiys.proto.prototypehub.web.request.RevisionVideoRequests;
@@ -619,12 +620,8 @@ public class PrototypeRevisionVideoService {
         return access.actor(user)
                 .flatMap(
                         actor ->
-                                actor.authentication()
-                                                .hasPermission(
-                                                        "prototype-hub-version",
-                                                        action == Action.READ ? "query" : "save")
-                                        ? access.requireVersion(actor, version, action, audit)
-                                        : Mono.error(PrototypeProjectAccessService.roleDenied()));
+                                PrototypeContentPermissions.requireVersion(
+                                        access, actor, version, action, audit));
     }
 
     private <T> Mono<T> locked(Scope scope, Supplier<Mono<T>> operation) {

@@ -5,6 +5,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeViewportCheckEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Request;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
 import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.web.info.PrototypePageInfo;
 import com.gaiys.proto.prototypehub.web.request.ViewportCheckRequests;
@@ -272,12 +273,8 @@ public class PrototypeViewportCheckService {
         return access.actor(user)
                 .flatMap(
                         actor ->
-                                actor.authentication()
-                                                .hasPermission(
-                                                        "prototype-hub-version",
-                                                        action == Action.READ ? "query" : "save")
-                                        ? access.requireVersion(actor, version, action, audit)
-                                        : Mono.error(PrototypeProjectAccessService.roleDenied()));
+                                PrototypeContentPermissions.requireVersion(
+                                        access, actor, version, action, audit));
     }
 
     private <T> Mono<T> locked(Scope scope, Supplier<Mono<T>> operation) {

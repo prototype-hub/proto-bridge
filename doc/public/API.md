@@ -12,6 +12,14 @@ API 文档由运行实例的 `/v3/api-docs`、`/swagger-ui.html` 提供，是否
 
 原型业务包括项目、逻辑版本、不可变修订、ZIP上传/更新、预览、页面树、Inspect与受控分享。分享/预览 URL 含能力密钥，禁止公开真实链接；错误与审计记录需脱敏。上传时验证 ZIP 大小/条目/深度、解压路径和内容类型，不执行包内安装脚本。
 
+## 项目类型与角色授权
+
+原型项目继续使用 \`prototype-hub-project\`、\`prototype-hub-version\`、\`prototype-hub-share\`。UI 设计和在线文档分别在 \`prototype-hub-\` 后增加 \`design-\` 和 \`document-\`，例如 \`prototype-hub-document-version\`。下文涉及共享接口的原型动作名均按实际项目类型替换。角色动作和项目成员范围必须同时满足。创建按请求类型校验，更新、版本、分享和内部预览根据持久化关联校验。公开分享仍单独校验分享凭据。
+
+跨类型查询只返回当前动作获准的类型。列表、回收站、搜索和统计在计数及分页前收窄范围，版本分页行包含父项目的 \`projectType\`。省略项目类型时旧项目按原型处理。菜单调整不拆分部署容量。
+
+升级时应配套更新宿主及已安装的前后端扩展。启动迁移识别旧内置菜单，不会根据原型授权自动授予扩展权限。管理员应在角色管理中复核各业务的查看和写入权限，特别是仅通过搜索或统计获得查询权限的旧角色。搜索、统计菜单仅提供入口。原型的版本查询和分享查询可单独勾选。新增与编辑沿用同业务的 \`save\` 动作。
+
 ## 项目与版本分页查询
 
 管理页使用 `POST /prototype-hub/projects/_query` 和 `POST /prototype-hub/versions/_query`。版本查询可附加 `?projectId=…`；指定的项目仍须在当前账号可读范围内，否则返回 404。两个入口分别要求项目、版本的 `query` 动作，不因已经登录或加入项目而免除动作校验。
@@ -931,9 +939,9 @@ expectedVersion是0–9007199254740991的精确JSON整数，multipart使用等�
 
 ### Optional project content providers
 
-Projects expose immutable `projectType` (`prototype` by default for old data/clients). The authenticated project query endpoint `GET /prototype-hub/projects/_types` reports installed provider availability; creating an unavailable type is rejected explicitly. Existing multipart version endpoints delegate non-prototype content to an installed `PrototypeContentProvider` after project authorization, keeping the same capacity, receipt and immutable-revision lifecycle. Providers run bounded file work outside database locks.
+Projects expose immutable `projectType` (`prototype` by default for old data/clients). The authenticated project query endpoint `GET /prototype-hub/projects/_types` reports provider availability within the caller’s project query permissions. Creating an unavailable type is rejected. Existing multipart version endpoints delegate non-prototype content to an installed `PrototypeContentProvider` after project authorization, keeping the same capacity, receipt and immutable-revision lifecycle. Providers run bounded file work outside database locks.
 
-`GET /prototype-hub/projects`, `POST /prototype-hub/projects/_query` and `POST /prototype-hub/projects/_deleted/_query` accept an optional `projectType` query parameter. The server applies it within the authorized scope before counting and paging. Omitting it preserves the combined list. Filtering by `prototype` includes legacy null types. All retained project types share the installation project limit. Each project has the same logical version limit. Replacing an existing version keeps its slot.
+`GET /prototype-hub/projects`, `POST /prototype-hub/projects/_query` and `POST /prototype-hub/projects/_deleted/_query` accept an optional `projectType` query parameter. The server applies it within the authorized scope before counting and paging. Omitting it combines the authorized types. Filtering by `prototype` includes legacy null types. All retained project types share the installation project limit. Each project has the same logical version limit. Replacing an existing version keeps its slot.
 
 Providers may restrict writes to snapshots prepared by the extension. A matching filename alone does not authorize an upload. The original package copy, migration and prototype-source APIs remain limited to their existing project formats. Removing a provider preserves the stored project type, existing revisions and capacity usage.
 

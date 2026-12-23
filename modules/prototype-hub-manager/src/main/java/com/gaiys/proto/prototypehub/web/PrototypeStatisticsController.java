@@ -3,6 +3,7 @@ package com.gaiys.proto.prototypehub.web;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeStatisticsService;
 import com.gaiys.proto.prototypehub.web.response.PrototypeStatisticsResponse;
+import com.gaiys.proto.prototypehub.web.security.ContentCollection;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ public class PrototypeStatisticsController {
     @GetMapping("/prototype-hub/statistics")
     @QueryAction
     @Operation(summary = "读取当前授权范围的统计概览", description = "7或30个Asia/Shanghai自然日；缺少对应动作时指标为null，不是零")
+    @ContentCollection
     public Mono<PrototypeStatisticsResponse> summary(@RequestParam(defaultValue = "7") int days) {
         if (days != 7 && days != 30)
             throw PrototypeHubException.badRequest(

@@ -6,6 +6,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeVersionEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeCreationReceiptService.Request;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
 import com.gaiys.proto.prototypehub.service.query.PrototypeQueryTerms;
 import com.gaiys.proto.prototypehub.service.validation.RevisionMaterialSource;
 import com.gaiys.proto.prototypehub.storage.materials.text.MaterialTextExtractor;
@@ -629,10 +630,9 @@ public class PrototypeRevisionMaterialService {
         return access.actor(scope.user())
                 .flatMap(
                         actor ->
-                                actor.authentication()
-                                                .hasPermission("prototype-hub-version", "query")
-                                        ? Mono.empty()
-                                        : Mono.error(PrototypeProjectAccessService.roleDenied()));
+                                PrototypeContentPermissions.requireVersion(
+                                                access, actor, scope.version(), Action.READ, false)
+                                        .then());
     }
 
     private static boolean currentText(PrototypeRevisionMaterialEntity row) {
@@ -691,12 +691,8 @@ public class PrototypeRevisionMaterialService {
         return access.actor(user)
                 .flatMap(
                         actor ->
-                                actor.authentication()
-                                                .hasPermission(
-                                                        "prototype-hub-version",
-                                                        action == Action.READ ? "query" : "save")
-                                        ? access.requireVersion(actor, version, action, audit)
-                                        : Mono.error(PrototypeProjectAccessService.roleDenied()));
+                                PrototypeContentPermissions.requireVersion(
+                                        access, actor, version, action, audit));
     }
 
     private <T> Mono<T> locked(Scope scope, Supplier<Mono<T>> operation) {

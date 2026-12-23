@@ -9,6 +9,7 @@ import com.gaiys.proto.prototypehub.web.response.MemberCandidateResponse;
 import com.gaiys.proto.prototypehub.web.response.OwnershipMigrationResponse;
 import com.gaiys.proto.prototypehub.web.response.ProjectMemberResponse;
 import com.gaiys.proto.prototypehub.web.response.ProjectResponse;
+import com.gaiys.proto.prototypehub.web.security.ContentCollection;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -85,6 +86,7 @@ public class PrototypeProjectMemberController {
     @Operation(
             summary = "管理员显式回填历史项目所有权",
             description = "apply=false 仅读取计数，apply=true 幂等赋予有效创建者；无效创建者保留待认领")
+    @ContentCollection
     public Mono<OwnershipMigrationResponse> migrate(
             @Valid @RequestBody OwnershipMigrationRequest input) {
         return ownership.migrate(input.apply());

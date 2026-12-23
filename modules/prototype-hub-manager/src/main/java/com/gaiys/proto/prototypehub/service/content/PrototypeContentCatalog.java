@@ -16,6 +16,8 @@ public final class PrototypeContentCatalog {
     public void register(List<PrototypeContentProvider> values) {
         var names = new HashSet<String>();
         names.add("prototype");
+        // ui_design occupies the design permission namespace even if its importer is absent.
+        names.add("design");
         for (var provider : values) {
             if (!names.add(canonical(provider.projectType()))
                     || !provider.extension().matches("\\.[a-z0-9_-]{1,32}"))

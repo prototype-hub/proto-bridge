@@ -5,6 +5,7 @@ import com.gaiys.proto.prototypehub.entity.PrototypeRevisionEntity;
 import com.gaiys.proto.prototypehub.exception.PrototypeHubException;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Action;
 import com.gaiys.proto.prototypehub.service.PrototypeProjectAccessService.Actor;
+import com.gaiys.proto.prototypehub.service.content.PrototypeContentPermissions;
 import com.gaiys.proto.prototypehub.web.request.ApprovalRequests;
 import com.gaiys.proto.prototypehub.web.response.ApprovalResponse;
 import java.util.HashSet;
@@ -111,10 +112,7 @@ public class PrototypeApprovalService {
 
     private Mono<Scope> authorize(
             Actor actor, String version, String revision, Action action, boolean audit) {
-        if (!actor.authentication()
-                .hasPermission("prototype-hub-version", action == Action.READ ? "query" : "save"))
-            return Mono.error(PrototypeProjectAccessService.roleDenied());
-        return access.requireVersion(actor, version, action, audit)
+        return PrototypeContentPermissions.requireVersion(access, actor, version, action, audit)
                 .flatMap(current -> revisions.require(current, revision))
                 .map(fixed -> new Scope(actor, fixed));
     }

@@ -9,6 +9,19 @@ import org.junit.jupiter.api.Test;
 
 class PrototypeContentCatalogTest {
     @Test
+    void designPermissionPrefixBelongsOnlyToUiDesign() {
+        var provider = mock(PrototypeContentProvider.class);
+        when(provider.projectType()).thenReturn("design");
+        when(provider.extension()).thenReturn(".other");
+        assertThrows(
+                IllegalStateException.class,
+                () -> new PrototypeContentCatalog().register(List.of(provider)));
+        assertEquals(
+                "prototype-hub-design-version",
+                PrototypeContentPermissions.resource("ui_design", "version"));
+    }
+
+    @Test
     void unavailableExtensionsRemainIdentifiableWithoutAllowingNewImports() {
         var provider = mock(PrototypeContentProvider.class);
         when(provider.projectType()).thenReturn("fixture");
