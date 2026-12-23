@@ -14,6 +14,7 @@ import com.gaiys.proto.prototypehub.web.request.ProjectListQueryRequest;
 import com.gaiys.proto.prototypehub.web.request.ProjectOrganizationRequests;
 import com.gaiys.proto.prototypehub.web.request.PrototypeListQueryRequest;
 import com.gaiys.proto.prototypehub.web.response.ProjectResponse;
+import java.util.function.Consumer;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -304,7 +305,17 @@ public class PrototypeScopeQuery {
             boolean administrator,
             String projectId,
             PrototypeListQueryRequest request) {
-        return versions(userId, administrator, projectId, request, false);
+        return versions(userId, administrator, projectId, request, false, query -> {});
+    }
+
+    /** 允许服务端扩展在授权范围内追加一对一关联和过滤，确保总数与分页使用相同条件。 */
+    public Mono<PagerResult<PrototypeVersionEntity>> versions(
+            String userId,
+            boolean administrator,
+            String projectId,
+            PrototypeListQueryRequest request,
+            Consumer<QueryHelper.JoinSpec<VersionScope>> filter) {
+        return versions(userId, administrator, projectId, request, false, filter);
     }
 
     public Mono<PagerResult<PrototypeVersionEntity>> deletedVersions(
@@ -312,7 +323,7 @@ public class PrototypeScopeQuery {
             boolean administrator,
             String projectId,
             PrototypeListQueryRequest request) {
-        return versions(userId, administrator, projectId, request, true);
+        return versions(userId, administrator, projectId, request, true, query -> {});
     }
 
     private Mono<PagerResult<PrototypeVersionEntity>> versions(
@@ -320,13 +331,15 @@ public class PrototypeScopeQuery {
             boolean administrator,
             String projectId,
             PrototypeListQueryRequest request,
-            boolean deleted) {
+            boolean deleted,
+            Consumer<QueryHelper.JoinSpec<VersionScope>> filter) {
         var page = pageParameter(request);
         PrototypeQueryTerms.apply(
                 page,
                 request.getTerms(),
                 java.util.Map.of("name", PrototypeQueryTerms.text("versionName", 128)));
         var query = versionQuery(userId, administrator, page, deleted);
+        filter.accept(query);
         String keyword = keyword(request);
         if (!keyword.isEmpty())
             query.where(
